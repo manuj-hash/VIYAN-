@@ -21,6 +21,17 @@ async function db(path, init = {}) {
   if (!response.ok) throw new Error(`Supabase ${response.status}: ${body?.slice(0, 800)}`);
   return body ? JSON.parse(body) : null;
 }
+async function uploadPrivateObject(path, body, contentType) {
+  const safePath = path.split("/").map(encodeURIComponent).join("/");
+  const response = await fetch(`${base}/storage/v1/object/source-originals/${safePath}`, {
+    method: "POST",
+    headers: { apikey: SERVICE_KEY, Authorization: `Bearer ${SERVICE_KEY}`, "Content-Type": contentType, "x-upsert": "true" },
+    body
+  });
+  if (!response.ok) throw new Error(`Storage upload ${response.status}: ${(await response.text()).slice(0, 500)}`);
+  return path;
+}
+
 async function readBounded(response, limit) {
   if (!response.body) throw new Error("Response body is unavailable.");
   const reader = response.body.getReader();
@@ -86,8 +97,7 @@ async function collect(endpoint) {
   if (!response.ok) throw new Error(`HTTP ${response.status}`);
   const declared = Number(response.headers.get("content-length") || 0);
   if (declared > MAX_BYTES) throw new Error(`Response exceeds size limit (${declared} bytes).`);
-  const buffer = new Uint8Array(await response.arrayBuffer());
-  if (buffer.byteLength > MAX_BYTES) throw new Error("Downloaded content exceeds configured size limit.");
+  const buffer = await readBounded(response, MAX_BYTES);
   const mime = (response.headers.get("content-type") || "application/octet-stream").split(";")[0].toLowerCase();
   const isHtml = mime === "text/html" || mime === "application/xhtml+xml";
   const isFeed = mime.includes("rss") || mime.includes("atom") || endpoint.collection_method === "rss";
@@ -97,12 +107,27 @@ async function collect(endpoint) {
   const extracted = isHtml ? htmlText(raw) : isPdf ? "" : raw.replace(/<[^>]+>/g, " ").trim();
   const digest = sha(buffer);
   const title = isHtml ? (raw.match(/<title[^>]*>([\s\S]*?)<\/title>/i)?.[1] || null) : null;
+  const canonicalUrl = response.url || url.href;
+  const extension = isPdf ? "pdf" : isHtml ? "html" : "txt";
+  const rawPath = `${endpoint.source_id}/${digest}.${extension}`;
   const document = await db("source_documents?on_conflict=source_id,canonical_url,content_hash", {
     method: "POST", headers: { Prefer: "resolution=ignore-duplicates,return=representation" },
-    body: JSON.stringify({ source_id: endpoint.source_id, endpoint_id: endpoint.id, canonical_url: response.url || url.href, title: title ? htmlText(title).slice(0, 500) : null, content_hash: digest, mime_type: mime, extraction_status: isPdf ? "pending_pdf_extraction" : "text_extracted", metadata: { collector_version: "0.1.0", fetched_bytes: buffer.byteLength, text_excerpt: extracted.slice(0, MAX_TEXT), text_truncated: extracted.length > MAX_TEXT, requires_pdf_worker: isPdf, final_url: response.url || url.href } })
+    body: JSON.stringify({ source_id: endpoint.source_id, endpoint_id: endpoint.id, canonical_url: canonicalUrl, title: title ? htmlText(title).slice(0, 500) : null, content_hash: digest, mime_type: mime, extraction_status: isPdf ? "pending_pdf_extraction" : "text_extracted", metadata: { collector_version: "0.2.0", fetched_bytes: buffer.byteLength, text_excerpt: extracted.slice(0, MAX_TEXT), text_truncated: extracted.length > MAX_TEXT, requires_pdf_worker: isPdf, final_url: canonicalUrl, raw_storage_path: rawPath } })
   });
-  const doc = document?.[0];
-  if (doc?.id) await db("collection_jobs", { method: "POST", headers: { Prefer: "return=minimal" }, body: JSON.stringify({ source_document_id: doc.id, job_type: isPdf ? "extract_pdf_text" : "classify_document", status: "queued", payload: { document_id: doc.id, source_id: endpoint.source_id } }) });
+  let doc = document?.[0];
+  if (!doc?.id) {
+    const existing = await db(`source_documents?select=id&source_id=eq.${endpoint.source_id}&content_hash=eq.${digest}&canonical_url=eq.${encodeURIComponent(canonicalUrl)}&limit=1`);
+    doc = existing?.[0];
+  }
+  if (!doc?.id) throw new Error("Source document was not returned after insert.");
+  await uploadPrivateObject(rawPath, buffer, mime);
+  if (extracted) {
+    const textPath = `${endpoint.source_id}/${digest}.txt`;
+    await uploadPrivateObject(textPath, new TextEncoder().encode(extracted), "text/plain; charset=utf-8");
+    await db(`source_documents?id=eq.${doc.id}`, { method: "PATCH", headers: { Prefer: "return=minimal" }, body: JSON.stringify({ extracted_text_location: textPath }) });
+  }
+  if (isPdf) await db("collection_jobs", { method: "POST", headers: { Prefer: "return=minimal" }, body: JSON.stringify({ source_document_id: doc.id, job_type: "extract_pdf_text", status: "queued", payload: { document_id: doc.id, source_id: endpoint.source_id, raw_storage_path: rawPath } }) });
+  else await db("collection_jobs", { method: "POST", headers: { Prefer: "return=minimal" }, body: JSON.stringify({ source_document_id: doc.id, job_type: "classify_document", status: "queued", payload: { document_id: doc.id, source_id: endpoint.source_id } }) });
   await db(`source_endpoints?id=eq.${endpoint.id}`, { method: "PATCH", headers: { Prefer: "return=minimal" }, body: JSON.stringify({ etag: response.headers.get("etag"), last_modified_header: response.headers.get("last-modified"), last_checked_at: new Date().toISOString(), next_check_at: new Date(Date.now() + endpoint.schedule_minutes * 60_000).toISOString() }) });
   return { url: url.href, result: "captured", content_hash: digest, mime_type: mime, bytes: buffer.byteLength, document_id: doc?.id || null };
 }
