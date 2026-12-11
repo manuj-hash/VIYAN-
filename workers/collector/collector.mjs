@@ -21,6 +21,23 @@ async function db(path, init = {}) {
   if (!response.ok) throw new Error(`Supabase ${response.status}: ${body?.slice(0, 800)}`);
   return body ? JSON.parse(body) : null;
 }
+async function readBounded(response, limit) {
+  if (!response.body) throw new Error("Response body is unavailable.");
+  const reader = response.body.getReader();
+  const chunks = []; let total = 0;
+  try {
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      total += value.byteLength;
+      if (total > limit) { await reader.cancel(); throw new Error("Downloaded content exceeds configured size limit."); }
+      chunks.push(value);
+    }
+  } finally { reader.releaseLock(); }
+  const output = new Uint8Array(total); let offset = 0;
+  for (const chunk of chunks) { output.set(chunk, offset); offset += chunk.byteLength; }
+  return output;
+}
 function sha(text) { return createHash("sha256").update(text).digest("hex"); }
 function htmlText(html) {
   return html.replace(/<script\b[^>]*>[\s\S]*?<\/script>/gi, " ")
