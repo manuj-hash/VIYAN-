@@ -1,0 +1,212 @@
+@import url("https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=Manrope:wght@400;500;600;700;800&display=swap");
+
+:root {
+  font-family: "DM Sans", sans-serif;
+  color: #18211d;
+  background: #f7f8f6;
+  font-synthesis: none;
+  text-rendering: optimizeLegibility;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+  font-optical-sizing: auto;
+  font-weight: 400;
+}
+
+* { box-sizing: border-box; }
+
+body {
+  margin: 0;
+  min-width: 320px;
+  min-height: 100vh;
+}
+
+button, a { font: inherit; }
+
+.page-shell {
+  width: min(1120px, calc(100% - 48px));
+  min-height: 100vh;
+  margin: 0 auto;
+  display: flex;
+  flex-direction: column;
+}
+
+.topbar {
+  height: 88px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  border-bottom: 1px solid #e8ebe6;
+}
+
+.brand {
+  display: inline-flex;
+  align-items: center;
+  gap: 11px;
+  color: inherit;
+  text-decoration: none;
+  font-family: "Manrope", sans-serif;
+  font-size: 23px;
+  font-weight: 800;
+  letter-spacing: -1.2px;
+}
+
+.brand-mark {
+  width: 34px;
+  height: 34px;
+  display: grid;
+  place-items: center;
+  border-radius: 11px;
+  color: white;
+  background: #1e4938;
+  font-size: 18px;
+  letter-spacing: -1px;
+}
+
+.brand-plus { color: #6a987d; }
+
+.topbar-note, .launch-note {
+  color: #7b847e;
+  font-size: 13px;
+}
+
+.hero {
+  padding: clamp(84px, 12vw, 142px) 0 90px;
+  max-width: 760px;
+}
+
+.eyebrow {
+  display: inline-flex;
+  align-items: center;
+  gap: 9px;
+  color: #557062;
+  font-size: 13px;
+  font-weight: 600;
+  letter-spacing: .02em;
+}
+
+.status-dot {
+  width: 8px;
+  height: 8px;
+  flex: 0 0 auto;
+  border-radius: 50%;
+  background: #4d9b70;
+}
+
+.status-dot-muted { background: #a7b0a9; }
+
+h1 {
+  margin: 27px 0 22px;
+  font-family: "Manrope", sans-serif;
+  font-size: clamp(56px, 8.5vw, 94px);
+  line-height: .99;
+  letter-spacing: -.075em;
+  font-weight: 800;
+}
+
+h1 span { color: #6d8d78; }
+
+.hero-copy {
+  max-width: 610px;
+  margin: 0;
+  color: #66716a;
+  font-size: 17px;
+  line-height: 1.8;
+}
+
+.hero-actions {
+  display: flex;
+  align-items: center;
+  gap: 18px;
+  margin-top: 34px;
+}
+
+.primary-button {
+  display: inline-flex;
+  align-items: center;
+  gap: 20px;
+  padding: 14px 19px;
+  border: 0;
+  border-radius: 9px;
+  color: white;
+  background: #1e4938;
+  font-size: 14px;
+  font-weight: 600;
+  opacity: .55;
+  cursor: not-allowed;
+}
+
+.foundation-panel {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 32px;
+  padding: 29px 32px;
+  border: 1px solid #e5e9e3;
+  border-radius: 16px;
+  background: #fff;
+}
+
+.panel-kicker {
+  margin: 0 0 10px;
+  color: #789080;
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: .13em;
+}
+
+.foundation-panel h2 {
+  margin: 0;
+  font-family: "Manrope", sans-serif;
+  font-size: 19px;
+  letter-spacing: -.04em;
+}
+
+.panel-copy {
+  max-width: 490px;
+  margin: 9px 0 0;
+  color: #77817a;
+  font-size: 13px;
+  line-height: 1.65;
+}
+
+.connection-status {
+  display: flex;
+  align-items: center;
+  gap: 11px;
+  min-width: 220px;
+  padding-left: 25px;
+  border-left: 1px solid #edf0eb;
+}
+
+.connection-status div {
+  display: grid;
+  gap: 4px;
+}
+
+.connection-status strong { font-size: 12px; }
+.connection-status span:not(.status-dot) {
+  color: #818a83;
+  font-size: 11px;
+}
+
+.footer {
+  display: flex;
+  justify-content: space-between;
+  gap: 16px;
+  margin-top: auto;
+  padding: 35px 0 25px;
+  color: #929a94;
+  font-size: 11px;
+}
+
+@media (max-width: 700px) {
+  .page-shell { width: min(100% - 36px, 540px); }
+  .topbar { height: 72px; }
+  .topbar-note { font-size: 11px; }
+  .hero { padding: 86px 0 70px; }
+  .hero-copy { font-size: 15px; }
+  .hero-actions { align-items: flex-start; flex-direction: column; gap: 12px; }
+  .foundation-panel { align-items: flex-start; flex-direction: column; padding: 24px; }
+  .connection-status { width: 100%; padding: 17px 0 0; border-left: 0; border-top: 1px solid #edf0eb; }
+  .footer { font-size: 10px; }
+}
