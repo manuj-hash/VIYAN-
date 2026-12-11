@@ -1,9 +1,10 @@
-import { FormEvent, useEffect, useMemo, useState } from "react";
-import { Session } from "@supabase/supabase-js";
+import { useEffect, useMemo, useState } from "react";
+import type { FormEvent } from "react";
+import type { Session } from "@supabase/supabase-js";
 import { isSupabaseConfigured, supabase } from "./lib/supabase";
 import "./styles.css";
 
-type Opportunity = { id:string; title:string; summary:string; description:string|null; category_id:string|null; opportunity_type:string; government_level:string|null; reliability_status:string; lifecycle_status:string; beneficiary_summary:string|null; application_url:string|null; categories?:{name:string;slug:string}|null; benefits?:Array<{id:string;description:string;amount:number|null;currency_code:string}>; application_cycles?:Array<{id:string;cycle_label:string;status:string;application_opens_at:string|null;application_closes_at:string|null;application_url:string|null}>; required_documents?:Array<{id:string;document_name:string;is_mandatory:boolean}>; opportunity_evidence?:Array<{id:string;source_url:string;evidence_type:string}>; };
+type Opportunity = { id:string; title:string; summary:string; description:string|null; category_id:string|null; opportunity_type:string; government_level:string|null; reliability_status:string; lifecycle_status:string; beneficiary_summary:string|null; application_url:string|null; metadata:Record<string,unknown>; categories?:{name:string;slug:string}|null; benefits?:Array<{id:string;description:string;amount:number|null;currency_code:string}>; application_cycles?:Array<{id:string;cycle_label:string;status:string;application_opens_at:string|null;application_closes_at:string|null;application_url:string|null}>; required_documents?:Array<{id:string;document_name:string;is_mandatory:boolean}>; opportunity_evidence?:Array<{id:string;source_url:string;evidence_type:string}>; };
 type Category = {id:string;slug:string;name:string};
 type Person = {id:string;label:string;relationship:string;date_of_birth:string|null;education_level:string|null;employment_status:string|null;income_band:string|null};
 type View = "explore"|"saved"|"tracked"|"profile"|"how";
