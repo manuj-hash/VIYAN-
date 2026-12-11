@@ -3,12 +3,14 @@ import { createHash } from "node:crypto";
 const SUPABASE_URL = process.env.VIYAN_SUPABASE_URL;
 const SERVICE_KEY = process.env.VIYAN_SUPABASE_SERVICE_ROLE_KEY;
 const ACK = process.env.VIYAN_COLLECTION_ACKNOWLEDGED === "true";
+const ALLOWED_HOSTS = (process.env.VIYAN_ALLOWED_SOURCE_HOSTS || "").split(",").map(x => x.trim().toLowerCase()).filter(Boolean);
 const USER_AGENT = process.env.VIYAN_COLLECTOR_USER_AGENT || "ViyanOpportunityCollector/0.1 (+contact: configure-operator-contact)";
 const MAX_BYTES = Number(process.env.VIYAN_MAX_DOWNLOAD_BYTES || 5 * 1024 * 1024);
 const MAX_TEXT = 80_000;
 
 if (!SUPABASE_URL || !SERVICE_KEY) throw new Error("Set VIYAN_SUPABASE_URL and VIYAN_SUPABASE_SERVICE_ROLE_KEY in the worker environment.");
 if (!ACK) throw new Error("Collection is disabled. Review each source's terms/access notes and set VIYAN_COLLECTION_ACKNOWLEDGED=true only after authorization.");
+if (ALLOWED_HOSTS.length === 0) throw new Error("Set VIYAN_ALLOWED_SOURCE_HOSTS to an explicit comma-separated allowlist of reviewed public hostnames.");
 
 const base = SUPABASE_URL.replace(/\/$/, "");
 const headers = { apikey: SERVICE_KEY, Authorization: `Bearer ${SERVICE_KEY}`, "Content-Type": "application/json" };
@@ -54,6 +56,7 @@ async function recordFailure(endpoint, message) {
 async function collect(endpoint) {
   const url = new URL(endpoint.endpoint_url);
   if (!["http:", "https:"].includes(url.protocol)) throw new Error("Only HTTP(S) endpoints are supported.");
+  if (!ALLOWED_HOSTS.includes(url.hostname.toLowerCase())) throw new Error("Source hostname is not in VIYAN_ALLOWED_SOURCE_HOSTS.");
   if (!(await robotsAllows(url.href))) throw new Error("Robots policy disallows this path or could not be checked.");
   const conditional = {};
   if (endpoint.etag) conditional["If-None-Match"] = endpoint.etag;
@@ -87,7 +90,8 @@ async function collect(endpoint) {
   return { url: url.href, result: "captured", content_hash: digest, mime_type: mime, bytes: buffer.byteLength, document_id: doc?.id || null };
 }
 
-const endpoints = await db("source_endpoints?select=id,source_id,endpoint_url,collection_method,schedule_minutes,etag,last_modified_header,official_sources!inner(is_active,terms_url,access_notes)&is_enabled=eq.true&next_check_at=lte." + encodeURIComponent(new Date().toISOString()));
+const now = encodeURIComponent(new Date().toISOString());
+const endpoints = await db("source_endpoints?select=id,source_id,endpoint_url,collection_method,schedule_minutes,etag,last_modified_header,official_sources!inner(is_active,terms_url,access_notes)&is_enabled=eq.true&or=(next_check_at.is.null,next_check_at.lte.${now})");
 const results = [];
 for (const endpoint of endpoints || []) {
   if (!endpoint.official_sources?.is_active) continue;
