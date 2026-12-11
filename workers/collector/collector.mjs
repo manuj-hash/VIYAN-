@@ -93,23 +93,46 @@ async function assertPublicHost(hostname) {
 }
 
 async function robotsAllows(url) {
-  const u = new URL(url); const robots = `${u.origin}/robots.txt`;
-  let r;
-  try { r = await fetch(robots, { headers: { "User-Agent": USER_AGENT }, signal: AbortSignal.timeout(12_000) }); }
-  catch { return false; }
-  if (r.status === 404) return true;
-  if (!r.ok) return false;
-  const lines = (await r.text()).split(/\r?\n/);
-  let applies = false, disallow = [];
-  for (const raw of lines) {
-    const line = raw.replace(/#.*/, "").trim(); const i = line.indexOf(":");
+  const u = new URL(url);
+  const robots = `${u.origin}/robots.txt`;
+  let response;
+  try {
+    response = await fetch(robots, { headers: { "User-Agent": USER_AGENT }, redirect: "error", signal: AbortSignal.timeout(12_000) });
+  } catch { return false; }
+  if (response.status === 404) return true;
+  if (!response.ok) return false;
+  const robotsText = await (async () => {
+    const bytes = await readBounded(response, 512 * 1024);
+    return new TextDecoder().decode(bytes);
+  })();
+  const groups = [];
+  let group = null;
+  for (const raw of robotsText.split(/\r?\n/)) {
+    const line = raw.replace(/#.*/, "").trim();
+    if (!line) { group = null; continue; }
+    const i = line.indexOf(":");
     if (i < 0) continue;
-    const key = line.slice(0, i).trim().toLowerCase(), value = line.slice(i + 1).trim();
-    if (key === "user-agent") { applies = value === "*" || USER_AGENT.toLowerCase().includes(value.toLowerCase()); }
-    else if (applies && key === "disallow" && value) disallow.push(value);
+    const key = line.slice(0, i).trim().toLowerCase();
+    const value = line.slice(i + 1).trim();
+    if (key === "user-agent") {
+      if (!group || group.hasRules) { group = { agents: [], rules: [], hasRules: false }; groups.push(group); }
+      group.agents.push(value.toLowerCase());
+    } else if (group && ["allow","disallow"].includes(key)) {
+      group.rules.push({ allow: key === "allow", value });
+      group.hasRules = true;
+    }
   }
+  const agent = USER_AGENT.toLowerCase();
+  const matching = groups.filter(g => g.agents.some(a => a === "*" || (a && agent.includes(a))));
+  if (!matching.length) return true;
+  const rules = matching.flatMap(g => g.rules).filter(r => r.value);
   const path = u.pathname + u.search;
-  return !disallow.some(rule => path.startsWith(rule));
+  const matches = rules.filter(r => {
+    const escaped = r.value.replace(/[.+?^${}()|[\]\\]/g, "\\$&").replace(/\*/g, ".*");
+    const terminal = escaped.endsWith("$") ? escaped.slice(0,-1) + "$" : escaped + ".*";
+    try { return new RegExp("^" + terminal).test(path); } catch { return false; }
+  }).sort((a,b) => b.value.length-a.value.length || Number(b.allow)-Number(a.allow));
+  return matches.length === 0 || matches[0].allow;
 }
 async function recordFailure(endpoint, message) {
   await db("collection_failures", { method: "POST", headers: { Prefer: "return=minimal" }, body: JSON.stringify({ endpoint_id: endpoint.id, failure_type: "collector", message: message.slice(0, 1000) }) });
