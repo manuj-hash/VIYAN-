@@ -1,4 +1,6 @@
 import { createHash } from "node:crypto";
+import { lookup } from "node:dns/promises";
+import { isIP } from "node:net";
 
 const SUPABASE_URL = process.env.VIYAN_SUPABASE_URL;
 const SERVICE_KEY = process.env.VIYAN_SUPABASE_SERVICE_ROLE_KEY;
@@ -59,6 +61,37 @@ function htmlText(html) {
     .replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&quot;/g, '"')
     .replace(/&#39;/g, "'").replace(/[ \t]+/g, " ").replace(/\n\s+/g, "\n").trim();
 }
+
+function isPrivateAddress(address) {
+  const family = isIP(address);
+  if (family === 4) {
+    const octets = address.split(".").map(Number);
+    const [a,b] = octets;
+    return a === 0 || a === 10 || a === 127 || (a === 169 && b === 254) ||
+      (a === 172 && b >= 16 && b <= 31) || (a === 192 && b === 168) ||
+      (a === 100 && b >= 64 && b <= 127) || (a === 192 && b === 0) ||
+      (a === 198 && (b === 18 || b === 19)) || a >= 224;
+  }
+  if (family === 6) {
+    const value = address.toLowerCase().split("%")[0];
+    if (value.startsWith("::ffff:")) return isPrivateAddress(value.slice(7));
+    return value === "::" || value === "::1" || value.startsWith("fc") ||
+      value.startsWith("fd") || value.startsWith("fe8") || value.startsWith("fe9") ||
+      value.startsWith("fea") || value.startsWith("feb") || value.startsWith("ff");
+  }
+  return true;
+}
+async function assertPublicHost(hostname) {
+  if (isIP(hostname)) {
+    if (isPrivateAddress(hostname)) throw new Error("Private, loopback or reserved IP targets are blocked.");
+    return;
+  }
+  const records = await lookup(hostname, { all: true, verbatim: true });
+  if (!records.length || records.some(record => isPrivateAddress(record.address))) {
+    throw new Error("Source hostname resolves to a private, loopback or reserved address.");
+  }
+}
+
 async function robotsAllows(url) {
   const u = new URL(url); const robots = `${u.origin}/robots.txt`;
   let r;
@@ -85,6 +118,7 @@ async function collect(endpoint) {
   const url = new URL(endpoint.endpoint_url);
   if (!["http:", "https:"].includes(url.protocol)) throw new Error("Only HTTP(S) endpoints are supported.");
   if (!ALLOWED_HOSTS.includes(url.hostname.toLowerCase())) throw new Error("Source hostname is not in VIYAN_ALLOWED_SOURCE_HOSTS.");
+  await assertPublicHost(url.hostname);
   if (!(await robotsAllows(url.href))) throw new Error("Robots policy disallows this path or could not be checked.");
   const conditional = {};
   if (endpoint.etag) conditional["If-None-Match"] = endpoint.etag;
