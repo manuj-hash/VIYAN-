@@ -1,0 +1,17 @@
+{
+  "name": "viyan",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "workspaces": [
+    "apps/*"
+  ],
+  "scripts": {
+    "dev": "npm run dev --workspace @viyan/web",
+    "build": "npm run build --workspace @viyan/web",
+    "typecheck": "npm run typecheck --workspace @viyan/web"
+  },
+  "engines": {
+    "node": ">=22.12.0"
+  }
+}
