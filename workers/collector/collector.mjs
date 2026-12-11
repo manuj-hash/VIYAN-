@@ -123,7 +123,7 @@ async function collect(endpoint) {
   await uploadPrivateObject(rawPath, buffer, mime);
   if (extracted) {
     const textPath = `${endpoint.source_id}/${digest}.txt`;
-    await uploadPrivateObject(textPath, new TextEncoder().encode(extracted), "text/plain; charset=utf-8");
+    await uploadPrivateObject(textPath, new TextEncoder().encode(extracted), "text/plain");
     await db(`source_documents?id=eq.${doc.id}`, { method: "PATCH", headers: { Prefer: "return=minimal" }, body: JSON.stringify({ extracted_text_location: textPath }) });
   }
   if (isPdf) await db("collection_jobs", { method: "POST", headers: { Prefer: "return=minimal" }, body: JSON.stringify({ source_document_id: doc.id, job_type: "extract_pdf_text", status: "queued", payload: { document_id: doc.id, source_id: endpoint.source_id, raw_storage_path: rawPath } }) });
