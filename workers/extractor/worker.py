@@ -101,6 +101,8 @@ def process(job):
         "extracted_text_hash": digest,
         "ocr_recommended": text_status == "needs_ocr",
         "extractor": "PyMuPDF",
+        "text_excerpt": text[:80000],
+        "text_truncated": len(text) > 80000,
     })
     patch("source_documents", f"?id=eq.{document_id}", {
         "extraction_status": text_status,
