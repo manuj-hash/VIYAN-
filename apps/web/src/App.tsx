@@ -24,9 +24,8 @@ function assessEligibility(ruleSet:Record<string,unknown>,person:Person):{status
  let ok=false;
  if(op==="eq"||op==="equals")ok=String(actual).toLowerCase()===String(expected).toLowerCase();
  else if(op==="not_equals")ok=String(actual).toLowerCase()!==String(expected).toLowerCase();
- else if(op==="in")ok=Array.isArray(expected)&&expected.map(x=>String(x).toLowerCase()).includes(String(actual).toLowerCase());
- else if(op==="gte")ok=Number(actual)>=Number(expected);
- else if(op==="lte")ok=Number(actual)<=Number(expected);
+ else if(op==="in")ok=Array.isArray(expected)&&(Array.isArray(actual)?actual.some(value=>expected.map(x=>String(x).toLowerCase()).includes(String(value).toLowerCase())):expected.map(x=>String(x).toLowerCase()).includes(String(actual).toLowerCase()));
+ else if(op==="gte"||op==="lte"){const actualNumber=typeof actual==="number"?actual:Number(actual);const expectedNumber=typeof expected==="number"?expected:Number(expected);if(!Number.isFinite(actualNumber)||!Number.isFinite(expectedNumber)){missing.push(label+" (numeric value or verified conversion required)");unknown=true;continue;}ok=op==="gte"?actualNumber>=expectedNumber:actualNumber<=expectedNumber;}
  else if(op==="contains")ok=Array.isArray(actual)&&actual.map(x=>String(x).toLowerCase()).includes(String(expected).toLowerCase());
  else {missing.push(label+" (rule operator needs review)");unknown=true;continue;}
  if(!ok){failed=true;reasons.push(c.reason?String(c.reason):label+" does not match the published criterion.");}
