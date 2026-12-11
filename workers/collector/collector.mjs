@@ -61,7 +61,7 @@ async function collect(endpoint) {
   const conditional = {};
   if (endpoint.etag) conditional["If-None-Match"] = endpoint.etag;
   if (endpoint.last_modified_header) conditional["If-Modified-Since"] = endpoint.last_modified_header;
-  const response = await fetch(url, { headers: { "User-Agent": USER_AGENT, ...conditional }, redirect: "follow", signal: AbortSignal.timeout(25_000) });
+  const response = await fetch(url, { headers: { "User-Agent": USER_AGENT, ...conditional }, redirect: "error", signal: AbortSignal.timeout(25_000) });
   if (response.status === 304) {
     await db(`source_endpoints?id=eq.${endpoint.id}`, { method: "PATCH", headers: { Prefer: "return=minimal" }, body: JSON.stringify({ last_checked_at: new Date().toISOString(), next_check_at: new Date(Date.now() + endpoint.schedule_minutes * 60_000).toISOString() }) });
     return { url: url.href, result: "unchanged" };
