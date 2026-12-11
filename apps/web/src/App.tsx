@@ -1,63 +1,67 @@
-import { isSupabaseConfigured } from "./lib/supabase";
+import { FormEvent, useEffect, useMemo, useState } from "react";
+import { Session } from "@supabase/supabase-js";
+import { isSupabaseConfigured, supabase } from "./lib/supabase";
+import "./styles.css";
 
-function App() {
-  return (
-    <main className="page-shell">
-      <nav className="topbar" aria-label="Main navigation">
-        <a className="brand" href="/" aria-label="Viyan home">
-          <span className="brand-mark">V</span>
-          <span>viyan<span className="brand-plus">+</span></span>
-        </a>
-        <span className="topbar-note">Opportunity intelligence</span>
-      </nav>
+type Opportunity = { id:string; title:string; summary:string; description:string|null; category_id:string|null; opportunity_type:string; government_level:string|null; reliability_status:string; lifecycle_status:string; beneficiary_summary:string|null; application_url:string|null; categories?:{name:string;slug:string}|null; benefits?:Array<{id:string;description:string;amount:number|null;currency_code:string}>; application_cycles?:Array<{id:string;cycle_label:string;status:string;application_opens_at:string|null;application_closes_at:string|null;application_url:string|null}>; required_documents?:Array<{id:string;document_name:string;is_mandatory:boolean}>; opportunity_evidence?:Array<{id:string;source_url:string;evidence_type:string}>; };
+type Category = {id:string;slug:string;name:string};
+type Person = {id:string;label:string;relationship:string;date_of_birth:string|null;education_level:string|null;employment_status:string|null;income_band:string|null};
+type View = "explore"|"saved"|"tracked"|"profile"|"how";
+const dateLabel=(s:string|null)=>s?new Date(s).toLocaleDateString("en-IN",{day:"numeric",month:"short",year:"numeric"}):"Not confirmed";
 
-      <section className="hero">
-        <div className="eyebrow">
-          <span className="status-dot" />
-          A clearer way to find what matters
-        </div>
-        <h1>
-          Discover more.
-          <br />
-          <span>Miss nothing.</span>
-        </h1>
-        <p className="hero-copy">
-          One place to discover schemes, services, benefits and opportunities
-          that are relevant to your life — with clarity about what is verified
-          and what still needs confirmation.
-        </p>
-        <div className="hero-actions">
-          <button className="primary-button" type="button" disabled>
-            Explore opportunities <span aria-hidden="true">↗</span>
-          </button>
-          <span className="launch-note">The platform is being built.</span>
-        </div>
-      </section>
+function App(){
+ const [session,setSession]=useState<Session|null>(null),[ready,setReady]=useState(false);
+ const [opportunities,setOpportunities]=useState<Opportunity[]>([]),[categories,setCategories]=useState<Category[]>([]);
+ const [saved,setSaved]=useState<string[]>([]),[tracked,setTracked]=useState<string[]>([]);
+ const [view,setView]=useState<View>("explore"),[category,setCategory]=useState("all"),[search,setSearch]=useState(""),[state,setState]=useState("all");
+ const [selected,setSelected]=useState<Opportunity|null>(null),[notice,setNotice]=useState(""),[error,setError]=useState(""),[busy,setBusy]=useState(false);
+ const [email,setEmail]=useState(""),[password,setPassword]=useState(""),[authMode,setAuthMode]=useState<"signin"|"signup">("signin"),[authMessage,setAuthMessage]=useState("");
+ const [name,setName]=useState(""),[stateCode,setStateCode]=useState(""),[district,setDistrict]=useState("");
+ const [people,setPeople]=useState<Person[]>([]),[personLabel,setPersonLabel]=useState(""),[relation,setRelation]=useState("self"),[dob,setDob]=useState(""),[education,setEducation]=useState(""),[employment,setEmployment]=useState(""),[income,setIncome]=useState("");
+ const [feedback,setFeedback]=useState(""),[feedbackUrl,setFeedbackUrl]=useState(""),[feedbackType,setFeedbackType]=useState("missing_opportunity");
 
-      <section className="foundation-panel" aria-label="Project foundation status">
-        <div>
-          <p className="panel-kicker">FOUNDATION STATUS</p>
-          <h2>Building the reliable layer first.</h2>
-          <p className="panel-copy">
-            Viyan is being prepared with a secure database foundation before
-            live opportunity data is introduced.
-          </p>
-        </div>
-        <div className="connection-status">
-          <span className={isSupabaseConfigured ? "status-dot" : "status-dot status-dot-muted"} />
-          <div>
-            <strong>Database configuration</strong>
-            <span>{isSupabaseConfigured ? "Environment values detected" : "Awaiting local environment setup"}</span>
-          </div>
-        </div>
-      </section>
-
-      <footer className="footer">
-        <span>© {new Date().getFullYear()} Viyan</span>
-        <span>Discover More. Miss Nothing.</span>
-      </footer>
-    </main>
-  );
+ async function loadPublic(){
+  if(!supabase)return;
+  const [c,o]=await Promise.all([supabase.from("categories").select("id,slug,name").eq("is_active",true).order("sort_order"),supabase.from("opportunities").select("*,categories(name,slug),benefits(*),application_cycles(*),required_documents(*),opportunity_evidence(id,source_url,evidence_type)").eq("publication_status","published").order("created_at",{ascending:false})]);
+  if(c.error)setError(c.error.message);else setCategories(c.data??[]);
+  if(o.error)setError(o.error.message);else setOpportunities((o.data??[]) as unknown as Opportunity[]);
+ }
+ async function loadUser(id:string){
+  if(!supabase)return;
+  const [s,t,p,b]=await Promise.all([supabase.from("saved_opportunities").select("opportunity_id").eq("user_id",id),supabase.from("tracked_opportunities").select("opportunity_id").eq("user_id",id).eq("status","active"),supabase.from("profiles").select("display_name,state_code,district_code").eq("id",id).maybeSingle(),supabase.from("beneficiary_profiles").select("id,label,relationship,date_of_birth,education_level,employment_status,income_band").eq("user_id",id)]);
+  if(s.error)setNotice(s.error.message);else setSaved((s.data??[]).map(x=>x.opportunity_id));
+  if(t.error)setNotice(t.error.message);else setTracked((t.data??[]).map(x=>x.opportunity_id));
+  if(p.data){setName(p.data.display_name??"");setStateCode(p.data.state_code??"");setDistrict(p.data.district_code??"");}
+  if(b.error)setNotice(b.error.message);else setPeople((b.data??[]) as Person[]);
+ }
+ useEffect(()=>{if(!supabase){setReady(true);return;}supabase.auth.getSession().then(({data})=>{setSession(data.session);setReady(true);if(data.session)void loadUser(data.session.user.id);});const {data}=supabase.auth.onAuthStateChange((_e,s)=>{setSession(s);if(s)void loadUser(s.user.id);else{setSaved([]);setTracked([]);setPeople([]);}});return()=>data.subscription.unsubscribe();},[]);
+ useEffect(()=>{void loadPublic();},[]);
+ const results=useMemo(()=>opportunities.filter(o=>(category==="all"||o.categories?.slug===category)&&([o.title,o.summary,o.description??"",o.beneficiary_summary??"",o.categories?.name??""].join(" ").toLowerCase().includes(search.toLowerCase()))&&(state==="all"||!o.metadata?.state_code||o.metadata.state_code===state)&&(view==="saved"?saved.includes(o.id):view==="tracked"?tracked.includes(o.id):true)),[opportunities,category,search,state,view,saved,tracked]);
+ async function auth(e:FormEvent){e.preventDefault();if(!supabase)return;setBusy(true);const r=authMode==="signup"?await supabase.auth.signUp({email,password}):await supabase.auth.signInWithPassword({email,password});setBusy(false);setAuthMessage(r.error?r.error.message:authMode==="signup"&&!r.data.session?"Account created. Check your email to confirm.":"Signed in.");}
+ async function signOut(){if(!supabase)return;const r=await supabase.auth.signOut();setNotice(r.error?.message??"Signed out.");setView("explore");}
+ async function toggle(id:string,kind:"save"|"track"){
+  if(!supabase||!session){setNotice("Sign in to use this feature.");return;}setBusy(true);
+  const list=kind==="save"?saved:tracked,table=kind==="save"?"saved_opportunities":"tracked_opportunities",exists=list.includes(id);
+  const r=exists?await supabase.from(table).delete().eq("user_id",session.user.id).eq("opportunity_id",id):await supabase.from(table).insert({user_id:session.user.id,opportunity_id:id});
+  setBusy(false);if(r.error)setNotice(r.error.message);else{const setter=kind==="save"?setSaved:setTracked;setter(old=>exists?old.filter(x=>x!==id):[...old,id]);setNotice(exists?(kind==="save"?"Removed bookmark.":"Tracking stopped."):(kind==="save"?"Saved.":"Now tracking this opportunity."));}
+ }
+ async function saveProfile(e:FormEvent){e.preventDefault();if(!supabase||!session)return;const r=await supabase.from("profiles").upsert({id:session.user.id,display_name:name||null,state_code:stateCode||null,district_code:district||null});setNotice(r.error?.message??"Profile saved.");}
+ async function addPerson(e:FormEvent){e.preventDefault();if(!supabase||!session)return;setBusy(true);const r=await supabase.from("beneficiary_profiles").insert({user_id:session.user.id,label:personLabel,relationship:relation,date_of_birth:dob||null,state_code:stateCode||null,district_code:district||null,education_level:education||null,employment_status:employment||null,income_band:income||null});setBusy(false);if(r.error)setNotice(r.error.message);else{setPersonLabel("");await loadUser(session.user.id);setNotice("Beneficiary profile added.");}}
+ async function removePerson(id:string){if(!supabase)return;const r=await supabase.from("beneficiary_profiles").delete().eq("id",id);if(r.error)setNotice(r.error.message);else setPeople(old=>old.filter(p=>p.id!==id));}
+ async function sendFeedback(e:FormEvent){e.preventDefault();if(!supabase||!feedback.trim())return;const r=await supabase.from("user_submissions").insert({user_id:session?.user.id??null,opportunity_id:selected?.id??null,submission_type:feedbackType,message:feedback,suggested_source_url:feedbackUrl||null});if(r.error)setNotice(r.error.message);else{setFeedback("");setFeedbackUrl("");setNotice("Submitted for review.");}}
+ function nav(v:View){setView(v);setSelected(null);setNotice("");if(v==="saved"||v==="tracked")setCategory("all");}
+ if(!ready)return <main className="app-shell"><p>Loading Viyan…</p></main>;
+ return <main className="app-shell">
+  <header className="topbar"><button className="brand" onClick={()=>nav("explore")}><span className="brand-mark">V</span><span>viyan<span className="brand-plus">+</span></span></button><nav className="main-nav">{(["explore","saved","tracked","how"] as View[]).map(v=><button key={v} className={view===v?"nav-link active":"nav-link"} onClick={()=>nav(v)}>{v[0].toUpperCase()+v.slice(1)}{v==="saved"?" ("+saved.length+")":v==="tracked"?" ("+tracked.length+")":""}</button>)}{session&&<button className={view==="profile"?"nav-link active":"nav-link"} onClick={()=>nav("profile")}>Profile</button>}</nav><div className="account-area">{session?<><span>{session.user.email}</span><button className="outline-button" onClick={signOut}>Sign out</button></>:<button className="outline-button" onClick={()=>document.getElementById("auth")?.scrollIntoView({behavior:"smooth"})}>Sign in</button>}</div></header>
+  {!isSupabaseConfigured&&<div className="system-alert">Supabase is not connected. Create apps/web/.env.local from .env.example and restart the dev server.</div>}
+  <div className="preview-notice"><strong>Trust notice:</strong> Listings marked DEMO are illustrative only. They are not official schemes or verified benefits.</div>
+  {notice&&<div className="inline-notice">{notice}<button onClick={()=>setNotice("")}>×</button></div>}{error&&<div className="system-alert">{error}</div>}
+  {view==="how"?<section className="content-page"><p className="eyebrow">HOW VIYAN WORKS</p><h1>Clarity before claims.</h1><div className="feature-grid"><article><h3>Discover openly</h3><p>Public browsing without mandatory registration.</p></article><article><h3>Personalise by category</h3><p>Multiple beneficiary profiles with only relevant details.</p></article><article><h3>Check reliability</h3><p>Separate verified information from uncertain or unavailable details.</p></article><article><h3>Save or track</h3><p>Bookmark separately from deadline and change monitoring.</p></article></div></section>
+  :view==="profile"?<section className="content-page"><p className="eyebrow">ACCOUNT & PERSONALISATION</p><h1>Your profiles.</h1><div className="profile-layout"><form className="panel form-panel" onSubmit={saveProfile}><h2>Basic profile</h2><label>Display name<input value={name} onChange={e=>setName(e.target.value)}/></label><label>State<select value={stateCode} onChange={e=>setStateCode(e.target.value)}><option value="">Choose state</option><option value="TN">Tamil Nadu</option><option value="KL">Kerala</option><option value="KA">Karnataka</option><option value="MH">Maharashtra</option><option value="DL">Delhi</option></select></label><label>District<input value={district} onChange={e=>setDistrict(e.target.value)}/></label><button className="primary-button">Save profile</button></form><div className="panel form-panel"><h2>Beneficiary profiles</h2><p className="muted">Do not enter Aadhaar, PAN or other identity numbers.</p>{people.map(p=><div className="person-row" key={p.id}><span>{p.label} · {p.relationship}</span><button onClick={()=>void removePerson(p.id)}>Remove</button></div>)}<form onSubmit={addPerson} className="stack-form"><label>Label<input required value={personLabel} onChange={e=>setPersonLabel(e.target.value)} placeholder="Self, Parent…"/></label><label>Relationship<select value={relation} onChange={e=>setRelation(e.target.value)}><option value="self">Self</option><option value="parent">Parent</option><option value="spouse">Spouse</option><option value="sibling">Sibling</option><option value="child">Child</option><option value="other">Other</option></select></label><label>Date of birth<input type="date" value={dob} onChange={e=>setDob(e.target.value)}/></label><label>Education<select value={education} onChange={e=>setEducation(e.target.value)}><option value="">Not provided</option><option>School</option><option>Higher secondary</option><option>Diploma</option><option>Undergraduate</option><option>Postgraduate</option><option>Other</option></select></label><label>Employment<select value={employment} onChange={e=>setEmployment(e.target.value)}><option value="">Not provided</option><option>Student</option><option>Employed</option><option>Self-employed</option><option>Unemployed</option><option>Farmer</option></select></label><label>Income band<select value={income} onChange={e=>setIncome(e.target.value)}><option value="">Not provided</option><option>Below ₹1 lakh</option><option>₹1–2.5 lakh</option><option>₹2.5–5 lakh</option><option>₹5–8 lakh</option><option>Above ₹8 lakh</option><option>Prefer not to say</option></select></label><button className="primary-button" disabled={busy}>Add beneficiary</button></form></div></div><div className="panel form-panel"><h2>Submit correction / missing opportunity</h2><form className="stack-form" onSubmit={sendFeedback}><label>Type<select value={feedbackType} onChange={e=>setFeedbackType(e.target.value)}><option value="missing_opportunity">Missing opportunity</option><option value="correction">Correction</option><option value="broken_link">Broken link</option><option value="other">Other</option></select></label><label>Details<textarea required value={feedback} onChange={e=>setFeedback(e.target.value)}/></label><label>Official source URL (optional)<input type="url" value={feedbackUrl} onChange={e=>setFeedbackUrl(e.target.value)}/></label><button className="primary-button">Submit</button></form></div></section>
+  :<><section className="hero"><p className="eyebrow">OPPORTUNITY DISCOVERY & INTELLIGENCE · INDIA</p><h1>{view==="saved"?"Your saved":view==="tracked"?"Your tracked":"Discover more."}<br/><em>{view==="saved"?"opportunities.":view==="tracked"?"opportunities.":"Miss nothing."}</em></h1><p className="hero-copy">Schemes, services, benefits and local opportunities — with clear information about eligibility, deadlines and reliability.</p></section><section className="discovery-section"><div className="section-heading"><h2>{view==="saved"?"Saved collection":view==="tracked"?"Tracking list":"Explore opportunities"}</h2><span>{results.length} results</span></div><div className="search-row"><input className="search-input" value={search} onChange={e=>setSearch(e.target.value)} placeholder="Search schemes, services, benefits…"/><select value={state} onChange={e=>setState(e.target.value)}><option value="all">All India</option><option value="TN">Tamil Nadu</option><option value="KL">Kerala</option><option value="KA">Karnataka</option><option value="MH">Maharashtra</option><option value="DL">Delhi</option></select></div><div className="category-row"><button className={category==="all"?"category-chip selected":"category-chip"} onClick={()=>setCategory("all")}>All</button>{categories.map(c=><button key={c.id} className={category===c.slug?"category-chip selected":"category-chip"} onClick={()=>setCategory(c.slug)}>{c.name}</button>)}</div>{results.length?<div className="opportunity-grid">{results.map(o=><article className="opportunity-card" key={o.id}><div className="card-topline"><span className="category-label">{o.categories?.name??o.opportunity_type}</span><span className="reliability-tag">{o.reliability_status.replaceAll("_"," ")}</span></div><h3>{o.title}</h3><p className="audience">{o.government_level??"Government"} · {o.beneficiary_summary??"Beneficiary details not confirmed"}</p><p className="card-summary">{o.summary}</p><div className="card-footer"><span>{o.lifecycle_status.replaceAll("_"," ")}</span><button className="text-button" onClick={()=>setSelected(o)}>View details ↗</button></div><div className="card-actions"><button disabled={busy} onClick={()=>void toggle(o.id,"save")}>{saved.includes(o.id)?"★ Saved":"☆ Save"}</button><button disabled={busy} onClick={()=>void toggle(o.id,"track")}>{tracked.includes(o.id)?"✓ Tracking":"＋ Track"}</button></div></article>)}</div>:<div className="empty-state"><h3>{opportunities.length===0?"No published opportunities yet":view==="saved"?"Nothing saved":view==="tracked"?"Nothing tracked":"No matching opportunities"}</h3><p>{opportunities.length===0?"The database is ready, but no verified live opportunity records have been published.":"Change the search or category filter."}</p></div>}</section></>}
+  {!session&&<section id="auth" className="auth-section"><div><p className="eyebrow">OPTIONAL ACCOUNT</p><h2>Save, track and personalise.</h2><p className="muted">Browsing is public. Sign in for personal features.</p></div><form className="auth-form" onSubmit={auth}><div className="auth-tabs"><button type="button" onClick={()=>setAuthMode("signin")} className={authMode==="signin"?"selected":""}>Sign in</button><button type="button" onClick={()=>setAuthMode("signup")} className={authMode==="signup"?"selected":""}>Create account</button></div><label>Email<input required type="email" value={email} onChange={e=>setEmail(e.target.value)}/></label><label>Password<input required minLength={8} type="password" value={password} onChange={e=>setPassword(e.target.value)}/></label><button className="primary-button" disabled={busy||!isSupabaseConfigured}>{busy?"Please wait…":authMode==="signup"?"Create account":"Sign in"}</button>{authMessage&&<p>{authMessage}</p>}</form></section>}
+  <footer className="footer"><span>© {new Date().getFullYear()} Viyan</span><span>Discover More. Miss Nothing.</span><span>Evidence-led · India-first</span></footer>
+  {selected&&<div className="modal-backdrop" onMouseDown={e=>{if(e.target===e.currentTarget)setSelected(null);}}><section className="detail-modal" role="dialog" aria-modal="true"><button className="modal-close" onClick={()=>setSelected(null)}>×</button><p className="eyebrow">{selected.categories?.name??selected.opportunity_type}</p><h2>{selected.title}</h2><div className="detail-status">{selected.reliability_status.replaceAll("_"," ")} · {selected.lifecycle_status.replaceAll("_"," ")}</div><p>{selected.description??selected.summary}</p><h3>Beneficiary information</h3><p>{selected.beneficiary_summary??"Not confirmed. Do not assume eligibility."}</p><h3>Benefits</h3>{selected.benefits?.length?selected.benefits.map(b=><p key={b.id}>{b.description}{b.amount!==null?" — "+b.currency_code+" "+b.amount:""}</p>):<p>Benefit details not confirmed.</p>}<h3>Application cycles</h3>{selected.application_cycles?.length?selected.application_cycles.map(c=><div className="cycle-row" key={c.id}><strong>{c.cycle_label}</strong><span>{c.status}</span><small>Opens {dateLabel(c.application_opens_at)} · Closes {dateLabel(c.application_closes_at)}</small>{c.application_url&&<a href={c.application_url} target="_blank" rel="noreferrer">Official application ↗</a>}</div>):<p>Dates not confirmed.</p>}<h3>Required documents</h3>{selected.required_documents?.length?selected.required_documents.map(d=><p key={d.id}>{d.document_name}{d.is_mandatory?" · Mandatory":""}</p>):<p>Not confirmed.</p>}<h3>Evidence</h3>{selected.opportunity_evidence?.length?selected.opportunity_evidence.map(e=><p key={e.id}><a href={e.source_url} target="_blank" rel="noreferrer">{e.source_url}</a> · {e.evidence_type}</p>):<p>No official evidence attached.</p>}<div className="detail-actions"><button className="primary-button" onClick={()=>void toggle(selected.id,"save")}>{saved.includes(selected.id)?"Remove saved":"Save"}</button><button className="outline-button" onClick={()=>void toggle(selected.id,"track")}>{tracked.includes(selected.id)?"Stop tracking":"Track changes"}</button></div></section></div>}
+ </main>;
 }
-
 export default App;
