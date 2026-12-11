@@ -9,6 +9,7 @@ const ALLOWED_HOSTS = (process.env.VIYAN_ALLOWED_SOURCE_HOSTS || "").split(",").
 const USER_AGENT = process.env.VIYAN_COLLECTOR_USER_AGENT || "ViyanOpportunityCollector/0.1 (+contact: configure-operator-contact)";
 const MAX_BYTES = Number(process.env.VIYAN_MAX_DOWNLOAD_BYTES || 5 * 1024 * 1024);
 const MAX_TEXT = 80_000;
+if (!Number.isSafeInteger(MAX_BYTES) || MAX_BYTES < 1024 || MAX_BYTES > 20 * 1024 * 1024) throw new Error("VIYAN_MAX_DOWNLOAD_BYTES must be between 1 KB and 20 MB.");
 
 if (!SUPABASE_URL || !SERVICE_KEY) throw new Error("Set VIYAN_SUPABASE_URL and VIYAN_SUPABASE_SERVICE_ROLE_KEY in the worker environment.");
 if (!ACK) throw new Error("Collection is disabled. Review each source's terms/access notes and set VIYAN_COLLECTION_ACKNOWLEDGED=true only after authorization.");
@@ -156,11 +157,14 @@ async function collect(endpoint) {
   if (declared > MAX_BYTES) throw new Error(`Response exceeds size limit (${declared} bytes).`);
   const buffer = await readBounded(response, MAX_BYTES);
   const mime = (response.headers.get("content-type") || "application/octet-stream").split(";")[0].toLowerCase();
+  const pathLooksPdf = url.pathname.toLowerCase().endsWith(".pdf");
+  const isPdf = mime === "application/pdf" || (pathLooksPdf && mime === "application/octet-stream");
+  if (pathLooksPdf && !isPdf) throw new Error("PDF-looking URL returned a non-PDF content type.");
   const isHtml = mime === "text/html" || mime === "application/xhtml+xml";
   const isFeed = mime.includes("rss") || mime.includes("atom") || endpoint.collection_method === "rss";
-  const isPdf = mime === "application/pdf" || url.pathname.toLowerCase().endsWith(".pdf");
   if (!isHtml && !isFeed && !isPdf && !mime.startsWith("text/") && !mime.includes("json")) throw new Error(`Unsupported content type: ${mime}`);
-  const raw = new TextDecoder().decode(buffer);
+  const raw = new TextDecoder("utf-8", { fatal: false }).decode(buffer);
+  if (isPdf && !(buffer[0] === 0x25 && buffer[1] === 0x50 && buffer[2] === 0x44 && buffer[3] === 0x46)) throw new Error("Response content is not a valid PDF signature.");
   const extracted = isHtml ? htmlText(raw) : isPdf ? "" : raw.replace(/<[^>]+>/g, " ").trim();
   const digest = sha(buffer);
   const title = isHtml ? (raw.match(/<title[^>]*>([\s\S]*?)<\/title>/i)?.[1] || null) : null;
