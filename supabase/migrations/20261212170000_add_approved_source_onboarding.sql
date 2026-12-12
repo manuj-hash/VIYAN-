@@ -84,7 +84,7 @@ returns void
 language plpgsql
 security definer
 set search_path = ''
-as $
+as $onboarding$
 declare
   v_review public.source_onboarding_reviews%rowtype;
 begin
@@ -124,7 +124,7 @@ begin
       updated_at = now()
   where id = p_review_id;
 end;
-$;
+$onboarding$;
 
 revoke all on function public.mark_source_ready_for_provisioning(uuid) from public, anon, authenticated;
 grant execute on function public.mark_source_ready_for_provisioning(uuid) to authenticated;
