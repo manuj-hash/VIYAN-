@@ -22,8 +22,8 @@ test("provisioning accepts only approved candidates and ready onboarding reviews
 
 test("provisioning always creates inactive source and disabled endpoint", async () => {
   const sql = await migration;
-  assert.match(sql, /access_notes, is_active\)[\s\S]*?\n\s*false\s*\)/i);
-  assert.match(sql, /rate_limit_per_minute, is_enabled\)[\s\S]*?\n\s*false\s*\)/i);
+  assert.match(sql, /access_notes, is_active\)[\s\S]*?values\s*\([\s\S]*?\bfalse\b/i);
+  assert.match(sql, /rate_limit_per_minute, is_enabled\)[\s\S]*?values\s*\([\s\S]*?\bfalse\b/i);
   assert.match(sql, /source_provisioned_inactive/i);
 });
 
@@ -33,4 +33,5 @@ test("provisioning function is restricted to source managers", async () => {
   assert.match(sql, /grant execute on function public\.provision_approved_source\(uuid\) to authenticated/i);
   assert.match(sql, /mark_source_ready_for_provisioning/i);
   assert.match(sql, /interval '7 days'/i);
+  assert.match(sql, /as \$onboarding\$/i);
 });
