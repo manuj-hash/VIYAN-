@@ -22,8 +22,8 @@ test("provisioning accepts only approved candidates and ready onboarding reviews
 
 test("provisioning always creates inactive source and disabled endpoint", async () => {
   const sql = await migration;
-  assert.match(sql, /access_notes, is_active\)[\s\S]*?values\s*\([\s\S]*?\bfalse\b/i);
-  assert.match(sql, /rate_limit_per_minute, is_enabled\)[\s\S]*?values\s*\([\s\S]*?\bfalse\b/i);
+  assert.match(sql, /is_active\s*\)\s*values\s*\([\s\S]*?\bfalse\b/i);
+  assert.match(sql, /is_enabled\s*\)\s*values\s*\([\s\S]*?\bfalse\b/i);
   assert.match(sql, /source_provisioned_inactive/i);
 });
 
