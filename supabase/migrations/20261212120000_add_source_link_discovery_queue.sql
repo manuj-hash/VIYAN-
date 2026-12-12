@@ -31,3 +31,5 @@ create policy "Source managers update discovered source links"
 on public.source_link_candidates for update to authenticated
 using (private.has_admin_role(array['super_admin','source_manager']))
 with check (private.has_admin_role(array['super_admin','source_manager']));
+
+grant all on public.source_link_candidates to service_role;
