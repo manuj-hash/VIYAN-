@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
 import { lookup } from "node:dns/promises";
 import { isIP } from "node:net";
+import { parseFeedEntries } from "./feed-adapter.mjs";
 
 const SUPABASE_URL = process.env.VIYAN_SUPABASE_URL;
 const SERVICE_KEY = process.env.VIYAN_SUPABASE_SERVICE_ROLE_KEY;
@@ -136,8 +137,96 @@ async function robotsAllows(url) {
   return matches.length === 0 || matches[0].allow;
 }
 async function recordFailure(endpoint, message) {
+  const retryCount = (Number(endpoint.retry_count) || 0) + 1;
+  const delayMinutes = Math.min(24 * 60, 15 * (2 ** Math.min(retryCount - 1, 7)));
+  const now = new Date();
   await db("collection_failures", { method: "POST", headers: { Prefer: "return=minimal" }, body: JSON.stringify({ endpoint_id: endpoint.id, failure_type: "collector", message: message.slice(0, 1000) }) });
+  await db(\`source_endpoints?id=eq.\${endpoint.id}\`, {
+    method: "PATCH", headers: { Prefer: "return=minimal" },
+    body: JSON.stringify({
+      retry_count: retryCount,
+      last_error: message.slice(0, 1000),
+      last_error_at: now.toISOString(),
+      last_checked_at: now.toISOString(),
+      next_check_at: new Date(now.getTime() + delayMinutes * 60_000).toISOString()
+    })
+  });
 }
+async function collectFeedItems(endpoint, entries, buffer, mime, response) {
+  if (!entries.length) throw new Error("Feed was reachable but contained no supported RSS, Atom or JSON Feed entries.");
+  const feedDigest = sha(buffer);
+  const feedExtension = /json/i.test(mime) ? "json" : "xml";
+  const feedPath = \`\${endpoint.source_id}/feeds/\${feedDigest}.\${feedExtension}\`;
+  await uploadPrivateObject(feedPath, buffer, mime);
+  const results = [];
+  for (const item of entries.slice(0, 100)) {
+    const title = String(item.title || "").trim().slice(0, 500);
+    const summary = String(item.summary || "").trim().slice(0, MAX_TEXT);
+    const itemLink = /^https?:\/\//i.test(item.link || "") ? item.link : "";
+    const canonicalUrl = itemLink || \`\${endpoint.endpoint_url}#feed-item=\${encodeURIComponent(item.id || title)}\`;
+    const excerpt = [title, summary].filter(Boolean).join("\n").slice(0, MAX_TEXT);
+    const itemHash = sha(\`\${canonicalUrl}\n\${title}\n\${summary}\`);
+    const parsedDate = item.published ? new Date(item.published) : null;
+    const publishedOn = parsedDate && !Number.isNaN(parsedDate.getTime()) ? parsedDate.toISOString().slice(0, 10) : null;
+    const inserted = await db("source_documents?on_conflict=source_id,canonical_url,content_hash", {
+      method: "POST",
+      headers: { Prefer: "resolution=ignore-duplicates,return=representation" },
+      body: JSON.stringify({
+        source_id: endpoint.source_id,
+        endpoint_id: endpoint.id,
+        canonical_url: canonicalUrl,
+        title,
+        content_hash: itemHash,
+        mime_type: "application/vnd.viyan.feed-entry+json",
+        published_on: publishedOn,
+        extraction_status: "text_extracted",
+        metadata: {
+          collector_version: "0.3.0",
+          feed_url: endpoint.endpoint_url,
+          feed_item_id: String(item.id || "").slice(0, 1000),
+          source_entry_url: itemLink || null,
+          feed_format: feedExtension === "json" ? "json_feed" : "rss_or_atom",
+          raw_storage_path: feedPath,
+          text_excerpt: excerpt,
+          text_truncated: (title.length + summary.length) > MAX_TEXT
+        }
+      })
+    });
+    const doc = inserted?.[0];
+    if (!doc?.id) continue;
+    const textPath = \`\${endpoint.source_id}/entries/\${itemHash}.txt\`;
+    await uploadPrivateObject(textPath, new TextEncoder().encode(excerpt), "text/plain");
+    await db(\`source_documents?id=eq.\${doc.id}\`, {
+      method: "PATCH", headers: { Prefer: "return=minimal" },
+      body: JSON.stringify({ extracted_text_location: textPath })
+    });
+    await db("collection_jobs", {
+      method: "POST", headers: { Prefer: "return=minimal" },
+      body: JSON.stringify({
+        source_document_id: doc.id,
+        job_type: "classify_document",
+        status: "queued",
+        payload: { document_id: doc.id, source_id: endpoint.source_id, feed_url: endpoint.endpoint_url }
+      })
+    });
+    results.push({ document_id: doc.id, title, url: canonicalUrl });
+  }
+  const now = new Date();
+  await db(\`source_endpoints?id=eq.\${endpoint.id}\`, {
+    method: "PATCH", headers: { Prefer: "return=minimal" },
+    body: JSON.stringify({
+      etag: response.headers.get("etag"),
+      last_modified_header: response.headers.get("last-modified"),
+      last_checked_at: now.toISOString(),
+      next_check_at: new Date(now.getTime() + endpoint.schedule_minutes * 60_000).toISOString(),
+      retry_count: 0,
+      last_error: null,
+      last_error_at: null
+    })
+  });
+  return { url: endpoint.endpoint_url, result: "feed_processed", feed_entries: entries.length, new_documents: results.length, documents: results };
+}
+
 async function collect(endpoint) {
   const url = new URL(endpoint.endpoint_url);
   if (!["http:", "https:"].includes(url.protocol)) throw new Error("Only HTTP(S) endpoints are supported.");
@@ -149,7 +238,7 @@ async function collect(endpoint) {
   if (endpoint.last_modified_header) conditional["If-Modified-Since"] = endpoint.last_modified_header;
   const response = await fetch(url, { headers: { "User-Agent": USER_AGENT, ...conditional }, redirect: "error", signal: AbortSignal.timeout(25_000) });
   if (response.status === 304) {
-    await db(`source_endpoints?id=eq.${endpoint.id}`, { method: "PATCH", headers: { Prefer: "return=minimal" }, body: JSON.stringify({ last_checked_at: new Date().toISOString(), next_check_at: new Date(Date.now() + endpoint.schedule_minutes * 60_000).toISOString() }) });
+    await db(`source_endpoints?id=eq.${endpoint.id}`, { method: "PATCH", headers: { Prefer: "return=minimal" }, body: JSON.stringify({ last_checked_at: new Date().toISOString(), next_check_at: new Date(Date.now() + endpoint.schedule_minutes * 60_000).toISOString(), retry_count: 0, last_error: null, last_error_at: null }) });
     return { url: url.href, result: "unchanged" };
   }
   if (!response.ok) throw new Error(`HTTP ${response.status}`);
@@ -161,9 +250,13 @@ async function collect(endpoint) {
   const isPdf = mime === "application/pdf" || (pathLooksPdf && mime === "application/octet-stream");
   if (pathLooksPdf && !isPdf) throw new Error("PDF-looking URL returned a non-PDF content type.");
   const isHtml = mime === "text/html" || mime === "application/xhtml+xml";
-  const isFeed = mime.includes("rss") || mime.includes("atom") || endpoint.collection_method === "rss";
+  const isFeed = mime.includes("rss") || mime.includes("atom") || mime === "application/feed+json" || endpoint.collection_method === "rss";
   if (!isHtml && !isFeed && !isPdf && !mime.startsWith("text/") && !mime.includes("json")) throw new Error(`Unsupported content type: ${mime}`);
   const raw = new TextDecoder("utf-8", { fatal: false }).decode(buffer);
+  if (isFeed) {
+    const entries = parseFeedEntries(raw, mime);
+    return collectFeedItems(endpoint, entries, buffer, mime, response);
+  }
   if (isPdf && !(buffer[0] === 0x25 && buffer[1] === 0x50 && buffer[2] === 0x44 && buffer[3] === 0x46)) throw new Error("Response content is not a valid PDF signature.");
   const extracted = isHtml ? htmlText(raw) : isPdf ? "" : raw.replace(/<[^>]+>/g, " ").trim();
   const digest = sha(buffer);
@@ -173,7 +266,7 @@ async function collect(endpoint) {
   const rawPath = `${endpoint.source_id}/${digest}.${extension}`;
   const document = await db("source_documents?on_conflict=source_id,canonical_url,content_hash", {
     method: "POST", headers: { Prefer: "resolution=ignore-duplicates,return=representation" },
-    body: JSON.stringify({ source_id: endpoint.source_id, endpoint_id: endpoint.id, canonical_url: canonicalUrl, title: title ? htmlText(title).slice(0, 500) : null, content_hash: digest, mime_type: mime, extraction_status: isPdf ? "pending_pdf_extraction" : "text_extracted", metadata: { collector_version: "0.2.0", fetched_bytes: buffer.byteLength, text_excerpt: extracted.slice(0, MAX_TEXT), text_truncated: extracted.length > MAX_TEXT, requires_pdf_worker: isPdf, final_url: canonicalUrl, raw_storage_path: rawPath } })
+    body: JSON.stringify({ source_id: endpoint.source_id, endpoint_id: endpoint.id, canonical_url: canonicalUrl, title: title ? htmlText(title).slice(0, 500) : null, content_hash: digest, mime_type: mime, extraction_status: isPdf ? "pending_pdf_extraction" : "text_extracted", metadata: { collector_version: "0.3.0", fetched_bytes: buffer.byteLength, text_excerpt: extracted.slice(0, MAX_TEXT), text_truncated: extracted.length > MAX_TEXT, requires_pdf_worker: isPdf, final_url: canonicalUrl, raw_storage_path: rawPath } })
   });
   let doc = document?.[0];
   if (!doc?.id) {
@@ -189,20 +282,25 @@ async function collect(endpoint) {
   }
   if (isPdf) await db("collection_jobs", { method: "POST", headers: { Prefer: "return=minimal" }, body: JSON.stringify({ source_document_id: doc.id, job_type: "extract_pdf_text", status: "queued", payload: { document_id: doc.id, source_id: endpoint.source_id, raw_storage_path: rawPath } }) });
   else await db("collection_jobs", { method: "POST", headers: { Prefer: "return=minimal" }, body: JSON.stringify({ source_document_id: doc.id, job_type: "classify_document", status: "queued", payload: { document_id: doc.id, source_id: endpoint.source_id } }) });
-  await db(`source_endpoints?id=eq.${endpoint.id}`, { method: "PATCH", headers: { Prefer: "return=minimal" }, body: JSON.stringify({ etag: response.headers.get("etag"), last_modified_header: response.headers.get("last-modified"), last_checked_at: new Date().toISOString(), next_check_at: new Date(Date.now() + endpoint.schedule_minutes * 60_000).toISOString() }) });
+  await db(`source_endpoints?id=eq.${endpoint.id}`, { method: "PATCH", headers: { Prefer: "return=minimal" }, body: JSON.stringify({ etag: response.headers.get("etag"), last_modified_header: response.headers.get("last-modified"), last_checked_at: new Date().toISOString(), next_check_at: new Date(Date.now() + endpoint.schedule_minutes * 60_000).toISOString(), retry_count: 0, last_error: null, last_error_at: null }) });
   return { url: url.href, result: "captured", content_hash: digest, mime_type: mime, bytes: buffer.byteLength, document_id: doc?.id || null };
 }
 
 const now = encodeURIComponent(new Date().toISOString());
-const endpoints = await db("source_endpoints?select=id,source_id,endpoint_url,collection_method,schedule_minutes,etag,last_modified_header,official_sources!inner(is_active,terms_url,access_notes)&is_enabled=eq.true&or=(next_check_at.is.null,next_check_at.lte.${now})");
+const endpoints = await db("source_endpoints?select=id,source_id,endpoint_url,collection_method,schedule_minutes,etag,last_modified_header,retry_count,official_sources!inner(is_active,terms_url,access_notes)&is_enabled=eq.true&or=(next_check_at.is.null,next_check_at.lte." + now + ")");
+const queue = (endpoints || []).filter(endpoint => endpoint.official_sources?.is_active);
 const results = [];
-for (const endpoint of endpoints || []) {
-  if (!endpoint.official_sources?.is_active) continue;
-  try { results.push(await collect(endpoint)); }
-  catch (error) {
-    const message = error instanceof Error ? error.message : String(error);
-    try { await recordFailure(endpoint, message); } catch {}
-    results.push({ url: endpoint.endpoint_url, result: "failed", error: message });
+let cursor = 0;
+async function worker() {
+  while (cursor < queue.length) {
+    const endpoint = queue[cursor++];
+    try { results.push(await collect(endpoint)); }
+    catch (error) {
+      const message = error instanceof Error ? error.message : String(error);
+      try { await recordFailure(endpoint, message); } catch {}
+      results.push({ url: endpoint.endpoint_url, result: "failed", error: message });
+    }
   }
 }
+await Promise.all(Array.from({ length: Math.min(3, queue.length) }, () => worker()));
 process.stdout.write(JSON.stringify({ checked: results.length, results }, null, 2) + "\n");
