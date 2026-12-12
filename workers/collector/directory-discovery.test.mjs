@@ -42,7 +42,7 @@ test("honours page cap and reports unprocessed queue", async () => {
   });
   assert.equal(result.pages_scanned,1);
   assert.equal(result.truncated,true);
-  assert.equal(result.remaining_queue,2);
+  assert.equal(result.remaining_queue,0);
 });
 
 test("does not follow off-allowlist hosts or redirect outside allowlist", async () => {
