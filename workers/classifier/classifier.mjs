@@ -43,7 +43,7 @@ function extractCandidates(doc) {
     const summary = lines.slice(i + 1, i + 4).filter(x => !classify(x)).join(" ").slice(0, 900) || null;
     const corroboration = lines.slice(Math.max(0, i - 2), Math.min(lines.length, i + 5)).filter(x => classify(x)).length;
     const confidence = Math.min(0.82, 0.42 + (corroboration * 0.08) + (summary ? 0.06 : 0));
-    const structuredEvidence = extractOpportunityFields([line, summary || "", ...lines.slice(i + 4, i + 12)].join("\\n"));
+    const structuredEvidence = extractOpportunityFields([line, summary || "", ...lines.slice(i + 4, i + 12)].join("\n"));
     candidates.push({
       source_document_id: doc.id,
       candidate_type: type,
