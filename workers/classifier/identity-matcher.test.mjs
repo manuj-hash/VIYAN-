@@ -55,3 +55,11 @@ test("does not auto-mark or discard candidates", () => {
   assert.equal(match.type, "existing_opportunity");
   assert.equal(match.score, 1);
 });
+
+test("does not flag a single shared generic token as a duplicate", () => {
+  const match = findBestIdentityMatch(
+    { title: "Student Scholarship", source_document_id: "doc-new" },
+    [{ id: "opp-1", title: "Student Employment" }]
+  );
+  assert.equal(match, null);
+});
