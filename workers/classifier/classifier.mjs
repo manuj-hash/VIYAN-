@@ -1,3 +1,5 @@
+import { classifyAvailability } from "./availability.mjs";
+
 const SUPABASE_URL = process.env.VIYAN_SUPABASE_URL;
 const SERVICE_KEY = process.env.VIYAN_SUPABASE_SERVICE_ROLE_KEY;
 const BATCH_SIZE = Number(process.env.VIYAN_CLASSIFIER_BATCH_SIZE || 10);
@@ -40,6 +42,7 @@ function extractCandidates(doc) {
     seen.add(key);
     const summary = lines.slice(i + 1, i + 4).filter(x => !classify(x)).join(" ").slice(0, 900) || null;
     const corroboration = lines.slice(Math.max(0, i - 2), Math.min(lines.length, i + 5)).filter(x => classify(x)).length;
+    const availability = classifyAvailability([line, summary || ""].join(" "));
     const confidence = Math.min(0.82, 0.42 + (corroboration * 0.08) + (summary ? 0.06 : 0));
     candidates.push({
       source_document_id: doc.id,
@@ -52,6 +55,7 @@ function extractCandidates(doc) {
         detection_excerpt: line.slice(0, 500),
         detection_method: "deterministic_heading_keyword_scan",
         publication_status: "not_verified",
+        availability,
         note: "A heuristic candidate only. A reviewer must inspect the official document and confirm the scheme/service details."
       },
       detection_method: "deterministic_heading_keyword_scan",
