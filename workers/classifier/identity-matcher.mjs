@@ -21,6 +21,8 @@ function tokenScore(left, right) {
   if (!a.size || !b.size) return 0;
   let intersection = 0;
   for (const token of a) if (b.has(token)) intersection++;
+  // A single shared generic word must not create a duplicate warning.
+  if (intersection < 2 && !(a.size === 1 && b.size === 1 && intersection === 1)) return 0;
   const jaccard = intersection / (a.size + b.size - intersection);
   const containment = intersection / Math.min(a.size, b.size);
   return Math.max(jaccard, containment * 0.88);
