@@ -1,17 +1,25 @@
-# Viyan PDF extraction worker
+# Viyan PDF extraction and OCR workers
 
-This worker processes queued `extract_pdf_text` jobs. It downloads the original PDF from the private `source-originals` bucket, extracts selectable text with PyMuPDF, stores extracted text privately, updates source-document metadata, and queues `ocr_pdf` when the file appears to be scanned/image-only.
+This directory contains two separate stages:
 
-It does **not** run OCR, identify or publish schemes, verify claims, or create public opportunities. Those are separate stages.
+- `worker.py` extracts selectable text from PDFs and queues OCR when the PDF appears scanned.
+- `ocr_worker.py` processes `ocr_pdf` jobs using Tesseract, with English and Tamil enabled by default. It stores extracted text privately and queues document classification.
 
-## Environment
+## Runtime requirements
 
+- Python 3.11+
+- Tesseract OCR binary and language packs for every configured language (default: `eng`, `tam`)
 - `VIYAN_SUPABASE_URL`
 - `VIYAN_SUPABASE_SERVICE_ROLE_KEY` — server-side secret only
-- Optional: `VIYAN_PDF_MAX_PAGES` (default 500)
-- Optional: `VIYAN_PDF_MAX_TEXT_CHARS` (default 2,000,000)
-- Optional: `VIYAN_EXTRACT_BATCH_SIZE` (default 5)
 
-Install dependencies with `python -m pip install -r requirements.txt`, then run `python worker.py`. Run it on a trusted server/worker host, never in the browser.
+Install Python dependencies with `python -m pip install -r requirements.txt`.
 
-Jobs are claimed using a conditional queued-to-processing update so concurrent workers do not normally process the same job. Failed jobs are logged to `collection_failures`; retry/dead-letter policy is a separate worker concern.
+Run selectable-text extraction with `python worker.py`; run OCR with `python ocr_worker.py`.
+
+## OCR limits and safety
+
+- Defaults to 120 pages, 180 DPI, 18 million rendered pixels per page, 1.2 million output characters and batches of 2 PDFs.
+- Configurable via `VIYAN_OCR_MAX_PAGES`, `VIYAN_OCR_MAX_TEXT_CHARS`, `VIYAN_OCR_MAX_PIXELS_PER_PAGE`, `VIYAN_OCR_BATCH_SIZE`, `VIYAN_OCR_DPI` and `VIYAN_OCR_LANGUAGES`.
+- Failed OCR jobs retry with exponential delay; jobs reaching five attempts move to `dead_letter`.
+- OCR output is machine-generated evidence, not verified facts. It never creates or publishes opportunities. Every resulting candidate still requires review against the original official source.
+- This change does not schedule, deploy or run the worker against the live Supabase project.
