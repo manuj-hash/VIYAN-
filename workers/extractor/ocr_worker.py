@@ -64,9 +64,11 @@ def upload(path, data, mime):
 
 def ocr_page(page, dpi, languages):
     scale = dpi / 72
+    width = page.rect.width * scale
+    height = page.rect.height * scale
+    if width <= 0 or height <= 0 or width * height > MAX_PIXELS:
+        raise RuntimeError("Page dimensions exceed the configured pixel limit.")
     pixmap = page.get_pixmap(matrix=fitz.Matrix(scale, scale), alpha=False)
-    if pixmap.width * pixmap.height > MAX_PIXELS:
-        raise RuntimeError("Rendered page exceeds the configured pixel limit.")
     image = Image.frombytes("RGB", (pixmap.width, pixmap.height), pixmap.samples)
     return pytesseract.image_to_string(image, lang=languages, config="--psm 3")
 
