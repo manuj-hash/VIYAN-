@@ -115,9 +115,15 @@ function App(){
   if(!supabase||!session)return;
   const allowedTypes=["scheme","service","benefit","fee_waiver","camp","announcement","other"];
   const opportunityType=allowedTypes.includes(candidate.candidate_type)?candidate.candidate_type:"other";
+  const detectedAvailability=(candidate.candidate_payload.availability??{}) as Record<string,unknown>;
+  const allowedAvailability=["permanent","recurring","limited_period","one_time","unknown"];
+  const availabilityModel=allowedAvailability.includes(String(detectedAvailability.availability_model))?String(detectedAvailability.availability_model):"unknown";
+  const availabilityEvidence=availabilityModel==="permanent"||availabilityModel==="recurring"
+    ? String(detectedAvailability.basis??"") + ": " + String(candidate.candidate_payload.detection_excerpt??"")
+    : "";
   const slug=(candidate.title.toLowerCase().normalize("NFKD").replace(/[^a-z0-9]+/g,"-").replace(/^-|-$/g,"").slice(0,70)||"opportunity")+"-"+Date.now().toString(36);
   setBusy(true);
-  const created=await supabase.from("opportunities").insert({slug,title:candidate.title.slice(0,240),summary:(candidate.summary||"Details require official-source review.").slice(0,900),description:null,opportunity_type:opportunityType,government_level:"other",publication_status:"draft",reliability_status:"under_review",lifecycle_status:"upcoming",metadata:{created_from_candidate_id:candidate.id,source_document_id:candidate.source_document_id,candidate_detection:candidate.candidate_payload}}).select("id").single();
+  const created=await supabase.from("opportunities").insert({slug,title:candidate.title.slice(0,240),summary:(candidate.summary||"Details require official-source review.").slice(0,900),description:null,opportunity_type:opportunityType,government_level:"other",availability_model:availabilityModel,availability_status:"unknown",application_mode:availabilityModel==="permanent"?"continuous":availabilityModel==="recurring"?"periodic":availabilityModel==="limited_period"?"seasonal":"unknown",continuity_basis:availabilityEvidence||null,publication_status:"draft",reliability_status:"under_review",lifecycle_status:"upcoming",metadata:{created_from_candidate_id:candidate.id,source_document_id:candidate.source_document_id,candidate_detection:candidate.candidate_payload}}).select("id").single();
   if(created.error){setBusy(false);setNotice(created.error.message);return;}
   const evidence=await supabase.from("opportunity_evidence").insert({opportunity_id:created.data.id,source_document_id:candidate.source_document_id,source_url:candidate.source_documents?.canonical_url??String(candidate.candidate_payload.source_url??""),evidence_type:"official_source_candidate",supports_fields:["title","summary"],excerpt:String(candidate.candidate_payload.detection_excerpt??candidate.summary??candidate.title).slice(0,1000),is_primary:true});
   if(evidence.error){setBusy(false);setNotice("Draft created but evidence linking failed: "+evidence.error.message);return;}
