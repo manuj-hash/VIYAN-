@@ -1,6 +1,5 @@
 -- Refresh application-cycle and opportunity lifecycle states without deleting identities.
--- This function is intentionally explicit: permanent availability is never expired
--- because an application cycle or closing date is absent.
+-- Missing deadlines never imply permanent availability.
 create or replace function public.refresh_opportunity_lifecycle(p_as_of timestamptz default now())
 returns table(cycles_updated integer, opportunities_updated integer)
 language plpgsql
@@ -40,67 +39,49 @@ begin
     );
   get diagnostics v_cycles_updated = row_count;
 
+  with computed as (
+    select o.id,
+      case
+        when o.availability_status = 'discontinued' then 'discontinued'::public.opportunity_lifecycle_status
+        when o.availability_status = 'temporarily_paused' then 'paused'::public.opportunity_lifecycle_status
+        when o.availability_status = 'ended' then 'closed'::public.opportunity_lifecycle_status
+        when o.availability_model = 'permanent' and o.availability_status = 'ongoing'
+          then 'open'::public.opportunity_lifecycle_status
+        when o.availability_model = 'limited_period'
+          and o.valid_until is not null and o.valid_until < p_as_of::date
+          then 'closed'::public.opportunity_lifecycle_status
+        when o.availability_model in ('recurring','limited_period','one_time')
+          then case (
+            select ac.status
+            from public.application_cycles ac
+            where ac.opportunity_id = o.id
+            order by coalesce(ac.application_opens_at, ac.announced_at, ac.created_at) desc,
+                     ac.created_at desc
+            limit 1
+          )
+            when 'open' then 'open'::public.opportunity_lifecycle_status
+            when 'upcoming' then 'upcoming'::public.opportunity_lifecycle_status
+            when 'announced' then 'upcoming'::public.opportunity_lifecycle_status
+            when 'form_not_released' then 'form_not_released'::public.opportunity_lifecycle_status
+            when 'paused' then 'paused'::public.opportunity_lifecycle_status
+            when 'deadline_passed' then 'deadline_passed'::public.opportunity_lifecycle_status
+            when 'closed' then 'closed'::public.opportunity_lifecycle_status
+            else case
+              when o.availability_model = 'recurring' then 'upcoming'::public.opportunity_lifecycle_status
+              else o.lifecycle_status
+            end
+          end
+        else o.lifecycle_status
+      end as next_status
+    from public.opportunities o
+    where o.publication_status = 'published'
+  )
   update public.opportunities o
-  set lifecycle_status = case
-      when o.availability_status = 'discontinued' then 'discontinued'::public.opportunity_lifecycle_status
-      when o.availability_status = 'temporarily_paused' then 'paused'::public.opportunity_lifecycle_status
-      when o.availability_status = 'ended' then 'closed'::public.opportunity_lifecycle_status
-      when o.availability_model = 'permanent' and o.availability_status = 'ongoing'
-        then 'open'::public.opportunity_lifecycle_status
-      when o.availability_model = 'limited_period'
-        and o.valid_until is not null and o.valid_until < p_as_of::date
-        then 'closed'::public.opportunity_lifecycle_status
-      when o.availability_model in ('recurring','limited_period','one_time')
-        then case latest_cycle.status
-          when 'open' then 'open'::public.opportunity_lifecycle_status
-          when 'upcoming' then 'upcoming'::public.opportunity_lifecycle_status
-          when 'announced' then 'upcoming'::public.opportunity_lifecycle_status
-          when 'form_not_released' then 'form_not_released'::public.opportunity_lifecycle_status
-          when 'paused' then 'paused'::public.opportunity_lifecycle_status
-          when 'deadline_passed' then 'deadline_passed'::public.opportunity_lifecycle_status
-          when 'closed' then 'closed'::public.opportunity_lifecycle_status
-          else case
-            when o.availability_model = 'recurring' then 'upcoming'::public.opportunity_lifecycle_status
-            else o.lifecycle_status
-          end
-        end
-      else o.lifecycle_status
-    end,
-    updated_at = p_as_of
-  from lateral (
-    select ac.status
-    from public.application_cycles ac
-    where ac.opportunity_id = o.id
-    order by coalesce(ac.application_opens_at, ac.announced_at, ac.created_at) desc,
-             ac.created_at desc
-    limit 1
-  ) as latest_cycle
-  where o.publication_status = 'published'
-    and o.lifecycle_status is distinct from case
-      when o.availability_status = 'discontinued' then 'discontinued'::public.opportunity_lifecycle_status
-      when o.availability_status = 'temporarily_paused' then 'paused'::public.opportunity_lifecycle_status
-      when o.availability_status = 'ended' then 'closed'::public.opportunity_lifecycle_status
-      when o.availability_model = 'permanent' and o.availability_status = 'ongoing'
-        then 'open'::public.opportunity_lifecycle_status
-      when o.availability_model = 'limited_period'
-        and o.valid_until is not null and o.valid_until < p_as_of::date
-        then 'closed'::public.opportunity_lifecycle_status
-      when o.availability_model in ('recurring','limited_period','one_time')
-        then case latest_cycle.status
-          when 'open' then 'open'::public.opportunity_lifecycle_status
-          when 'upcoming' then 'upcoming'::public.opportunity_lifecycle_status
-          when 'announced' then 'upcoming'::public.opportunity_lifecycle_status
-          when 'form_not_released' then 'form_not_released'::public.opportunity_lifecycle_status
-          when 'paused' then 'paused'::public.opportunity_lifecycle_status
-          when 'deadline_passed' then 'deadline_passed'::public.opportunity_lifecycle_status
-          when 'closed' then 'closed'::public.opportunity_lifecycle_status
-          else case
-            when o.availability_model = 'recurring' then 'upcoming'::public.opportunity_lifecycle_status
-            else o.lifecycle_status
-          end
-        end
-      else o.lifecycle_status
-    end;
+  set lifecycle_status = c.next_status,
+      updated_at = p_as_of
+  from computed c
+  where c.id = o.id
+    and o.lifecycle_status is distinct from c.next_status;
   get diagnostics v_opportunities_updated = row_count;
 
   return query select v_cycles_updated, v_opportunities_updated;
