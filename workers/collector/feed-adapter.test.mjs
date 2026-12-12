@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { parseFeedEntries } from "./feed-adapter.mjs";
 
 test("parses RSS items with title, link, description and publication date", () => {
-  const xml = \`<?xml version="1.0"?><rss><channel><item><title>Student Scholarship Scheme</title><link>https://example.gov.in/scholarship</link><description><![CDATA[Financial assistance for students]]></description><pubDate>Fri, 11 Dec 2026 10:00:00 GMT</pubDate><guid>scholarship-1</guid></item></channel></rss>\`;
+  const xml = `<?xml version="1.0"?><rss><channel><item><title>Student Scholarship Scheme</title><link>https://example.gov.in/scholarship</link><description><![CDATA[Financial assistance for students]]></description><pubDate>Fri, 11 Dec 2026 10:00:00 GMT</pubDate><guid>scholarship-1</guid></item></channel></rss>`;
   const items = parseFeedEntries(xml, "application/rss+xml");
   assert.equal(items.length, 1);
   assert.equal(items[0].title, "Student Scholarship Scheme");
@@ -13,7 +13,7 @@ test("parses RSS items with title, link, description and publication date", () =
 });
 
 test("parses Atom alternate links and dates", () => {
-  const xml = \`<feed xmlns="http://www.w3.org/2005/Atom"><entry><title>Farmer support programme</title><link rel="alternate" href="https://example.gov.in/farmer"/><id>tag:example.gov.in,2026:1</id><updated>2026-12-12T08:00:00Z</updated><summary>Support for eligible farmers</summary></entry></feed>\`;
+  const xml = `<feed xmlns="http://www.w3.org/2005/Atom"><entry><title>Farmer support programme</title><link rel="alternate" href="https://example.gov.in/farmer"/><id>tag:example.gov.in,2026:1</id><updated>2026-12-12T08:00:00Z</updated><summary>Support for eligible farmers</summary></entry></feed>`;
   const items = parseFeedEntries(xml, "application/atom+xml");
   assert.equal(items.length, 1);
   assert.equal(items[0].link, "https://example.gov.in/farmer");
