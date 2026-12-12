@@ -1,0 +1,22 @@
+name: Opportunity identity matching tests
+
+on:
+  pull_request:
+    paths:
+      - "workers/classifier/**"
+      - "supabase/migrations/*identity*"
+      - ".github/workflows/opportunity-identity-tests.yml"
+
+jobs:
+  identity-tests:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - name: Run identity matcher tests
+        working-directory: workers/classifier
+        run: node --test identity-matcher.test.mjs
+      - name: Check classifier syntax
+        run: node --check workers/classifier/classifier.mjs

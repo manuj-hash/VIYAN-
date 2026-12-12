@@ -1,3 +1,5 @@
+import { findBestIdentityMatch } from "./identity-matcher.mjs";
+
 const SUPABASE_URL = process.env.VIYAN_SUPABASE_URL;
 const SERVICE_KEY = process.env.VIYAN_SUPABASE_SERVICE_ROLE_KEY;
 const BATCH_SIZE = Number(process.env.VIYAN_CLASSIFIER_BATCH_SIZE || 10);
@@ -78,11 +80,34 @@ async function main() {
       if (!doc) throw new Error("Source document not found.");
       if (!doc.metadata?.text_excerpt) throw new Error("No extracted text excerpt is available; PDF extraction or OCR is still required.");
       const candidates = extractCandidates(doc);
-      if (candidates.length) await db("opportunity_candidates?on_conflict=source_document_id,title", {
+      if (candidates.length) {
+        // Advisory matching only. No automatic merges, rejections or publication.
+        const [existingOpportunities, existingCandidates] = await Promise.all([
+          db("opportunities?select=id,title&publication_status=neq.archived&limit=5000"),
+          db("opportunity_candidates?select=id,title,source_document_id,review_status&review_status=neq.rejected&order=created_at.desc&limit=5000")
+        ]);
+        const checkedAt = new Date().toISOString();
+        for (const candidate of candidates) {
+          const match = findBestIdentityMatch(candidate, existingOpportunities || [], existingCandidates || []);
+          candidate.identity_match_checked_at = checkedAt;
+          if (!match) continue;
+          candidate.identity_match_type = match.type;
+          candidate.identity_match_score = Number(match.score.toFixed(3));
+          candidate.identity_match_reason = match.reason;
+          if (match.type === "existing_opportunity") candidate.matched_opportunity_id = match.id;
+          if (match.type === "existing_candidate") candidate.possible_duplicate_candidate_id = match.id;
+          candidate.candidate_payload.identity_match = {
+            type: match.type, matched_id: match.id,
+            score: Number(match.score.toFixed(3)), reason: match.reason,
+            requires_human_review: true
+          };
+        }
+        await db("opportunity_candidates?on_conflict=source_document_id,title", {
         method: "POST",
         headers: { Prefer: "resolution=ignore-duplicates,return=minimal" },
-        body: JSON.stringify(candidates)
-      });
+          body: JSON.stringify(candidates)
+        });
+      }
       const nextMetadata = { ...doc.metadata, candidate_detection: { method: "deterministic_heading_keyword_scan", candidates_found: candidates.length, checked_at: new Date().toISOString(), human_review_required: true } };
       await db(`source_documents?id=eq.${doc.id}`, { method: "PATCH", headers: { Prefer: "return=minimal" }, body: JSON.stringify({ metadata: nextMetadata }) });
       await db(`collection_jobs?id=eq.${job.id}`, { method: "PATCH", headers: { Prefer: "return=minimal" }, body: JSON.stringify({ status: "completed", completed_at: new Date().toISOString(), last_error: null, payload: { ...(job.payload || {}), candidate_count: candidates.length } }) });

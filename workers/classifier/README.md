@@ -11,3 +11,15 @@ It does not create public opportunities, establish eligibility, determine whethe
 - Optional `VIYAN_CLASSIFIER_BATCH_SIZE` (default 10)
 
 Run with Node.js 22.12+: `node classifier.mjs`.
+
+## Opportunity identity matching
+
+The classifier now compares each detected candidate with active/published opportunity identities and recent non-rejected candidates using Unicode-aware title normalization and token similarity. Likely matches are stored as advisory links with a score and explanation.
+
+- A match to an existing opportunity is stored in `matched_opportunity_id`.
+- A match to another document's candidate is stored in `possible_duplicate_candidate_id`.
+- Different years are explicitly flagged as a possible new annual cycle.
+- Matching never auto-merges, deletes, rejects or publishes a candidate.
+- Reviewers must inspect the source evidence and decide whether the record is a duplicate, a new cycle, or an update.
+
+The current worker checks a bounded set of up to 5,000 active opportunities and 5,000 recent candidates per classifier batch. This is a first-pass implementation; large-scale nationwide matching will need indexed retrieval and pagination before production-scale ingestion.
