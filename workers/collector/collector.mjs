@@ -2,6 +2,7 @@ import { createHash } from "node:crypto";
 import { lookup } from "node:dns/promises";
 import { isIP } from "node:net";
 import { parseFeedEntries } from "./feed-adapter.mjs";
+import { extractSameOriginLinks } from "./link-discovery.mjs";
 
 const SUPABASE_URL = process.env.VIYAN_SUPABASE_URL;
 const SERVICE_KEY = process.env.VIYAN_SUPABASE_SERVICE_ROLE_KEY;
@@ -256,6 +257,23 @@ async function collect(endpoint) {
   if (isFeed) {
     const entries = parseFeedEntries(raw, mime);
     return collectFeedItems(endpoint, entries, buffer, mime, response);
+  }
+  if (isHtml && endpoint.collection_method === "html") {
+    const discovered = extractSameOriginLinks(raw, response.url || url.href, { maxLinks: 200 });
+    if (discovered.length) {
+      await db("source_link_candidates?on_conflict=source_id,canonical_url", {
+        method: "POST",
+        headers: { Prefer: "resolution=ignore-duplicates,return=minimal" },
+        body: JSON.stringify(discovered.map(link => ({
+          source_id: endpoint.source_id,
+          discovered_url: link.discovered_url,
+          canonical_url: link.canonical_url,
+          link_text: link.link_text,
+          discovery_method: "same_origin_html_anchor",
+          review_status: "pending_review"
+        })))
+      });
+    }
   }
   if (isPdf && !(buffer[0] === 0x25 && buffer[1] === 0x50 && buffer[2] === 0x44 && buffer[3] === 0x46)) throw new Error("Response content is not a valid PDF signature.");
   const extracted = isHtml ? htmlText(raw) : isPdf ? "" : raw.replace(/<[^>]+>/g, " ").trim();
