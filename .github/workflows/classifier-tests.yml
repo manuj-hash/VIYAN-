@@ -1,0 +1,20 @@
+name: Opportunity classifier tests
+
+on:
+  pull_request:
+    paths:
+      - "workers/classifier/**"
+      - ".github/workflows/classifier-tests.yml"
+
+jobs:
+  classifier:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Check classifier syntax
+        run: node --check workers/classifier/classifier.mjs
+      - name: Run availability tests
+        run: node --test workers/classifier/availability.test.mjs
