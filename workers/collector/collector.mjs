@@ -2,6 +2,7 @@ import { createHash } from "node:crypto";
 import { lookup } from "node:dns/promises";
 import { isIP } from "node:net";
 import { parseFeedEntries } from "./feed-adapter.mjs";
+import { formatHealthError } from "./source-health.mjs";
 
 const SUPABASE_URL = process.env.VIYAN_SUPABASE_URL;
 const SERVICE_KEY = process.env.VIYAN_SUPABASE_SERVICE_ROLE_KEY;
@@ -137,15 +138,16 @@ async function robotsAllows(url) {
   return matches.length === 0 || matches[0].allow;
 }
 async function recordFailure(endpoint, message) {
+  const health = formatHealthError(message);
   const retryCount = (Number(endpoint.retry_count) || 0) + 1;
   const delayMinutes = Math.min(24 * 60, 15 * (2 ** Math.min(retryCount - 1, 7)));
   const now = new Date();
-  await db("collection_failures", { method: "POST", headers: { Prefer: "return=minimal" }, body: JSON.stringify({ endpoint_id: endpoint.id, failure_type: "collector", message: message.slice(0, 1000) }) });
+  await db("collection_failures", { method: "POST", headers: { Prefer: "return=minimal" }, body: JSON.stringify({ endpoint_id: endpoint.id, failure_type: "collector", message: health.storedMessage }) });
   await db(`source_endpoints?id=eq.${endpoint.id}`, {
     method: "PATCH", headers: { Prefer: "return=minimal" },
     body: JSON.stringify({
       retry_count: retryCount,
-      last_error: message.slice(0, 1000),
+      last_error: health.storedMessage,
       last_error_at: now.toISOString(),
       last_checked_at: now.toISOString(),
       next_check_at: new Date(now.getTime() + delayMinutes * 60_000).toISOString()
