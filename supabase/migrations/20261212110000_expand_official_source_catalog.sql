@@ -37,6 +37,22 @@ where os.base_url in (
 )
 and not exists (select 1 from public.source_endpoints se where se.source_id=os.id and se.endpoint_url=os.base_url);
 
+-- A separate statement is required so newly inserted source rows are visible to this endpoint insert.
+insert into public.source_endpoints(source_id,endpoint_url,collection_method,schedule_minutes,is_enabled)
+select s.id,s.base_url,
+       case when s.base_url='https://pib.gov.in/RssMain.aspx?ModId=6&Lang=1&Regid=1' then 'rss' else 'manual' end,
+       1440,false
+from public.official_sources s
+where s.base_url in (
+ 'https://www.india.gov.in/my-government/schemes','https://www.india.gov.in/','https://igod.gov.in/',
+ 'https://www.myscheme.gov.in/','https://pib.gov.in/RssMain.aspx?ModId=6&Lang=1&Regid=1',
+ 'https://www.tn.gov.in/schemes.php','https://www.tn.gov.in/scheme_wise.php',
+ 'https://www.tn.gov.in/scheme_beneficiarywise.php','https://www.tn.gov.in/services.php',
+ 'https://www.tn.gov.in/','https://tn.nic.in/publication/list-of-websites/',
+ 'https://igod.gov.in/sg/TN/E003/organizations'
+)
+and not exists (select 1 from public.source_endpoints e where e.source_id=s.id and e.endpoint_url=s.base_url);
+
 -- myScheme is a reference index, not an authorized scraping target.
 update public.source_endpoints se set collection_method='manual', is_enabled=false
 from public.official_sources os where se.source_id=os.id and os.base_url='https://www.myscheme.gov.in/';
