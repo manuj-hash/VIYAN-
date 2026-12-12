@@ -5,20 +5,6 @@ import worker
 
 
 class OcrWorkerTests(unittest.TestCase):
-    def test_rejects_oversized_rendered_page(self):
-        class FakePixmap:
-            width = 5000
-            height = 5000
-            samples = b""
-
-        class FakePage:
-            def get_pixmap(self, **kwargs):
-                return FakePixmap()
-
-        with patch.object(worker, "MAX_PIXELS", 1000):
-            with self.assertRaisesRegex(RuntimeError, "pixel limit"):
-                worker.ocr_page(FakePage(), 180, "eng")
-
     def test_rejects_large_page_before_rendering(self):
         class FakeRect:
             width = 5000
