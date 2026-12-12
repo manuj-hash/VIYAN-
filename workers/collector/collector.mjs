@@ -2,7 +2,7 @@ import { createHash } from "node:crypto";
 import { lookup } from "node:dns/promises";
 import { isIP } from "node:net";
 import { parseFeedEntries } from "./feed-adapter.mjs";
-import { extractSameOriginLinks } from "./link-discovery.mjs";
+import { discoverDirectoryTree } from "./directory-discovery.mjs";
 
 const SUPABASE_URL = process.env.VIYAN_SUPABASE_URL;
 const SERVICE_KEY = process.env.VIYAN_SUPABASE_SERVICE_ROLE_KEY;
@@ -228,6 +228,32 @@ async function collectFeedItems(endpoint, entries, buffer, mime, response) {
   return { url: endpoint.endpoint_url, result: "feed_processed", feed_entries: entries.length, new_documents: results.length, documents: results };
 }
 
+
+async function fetchDirectoryPage(pageUrl, rootUrl, rootHtml) {
+  const target = new URL(pageUrl);
+  const root = new URL(rootUrl);
+  if (target.hostname.toLowerCase() !== root.hostname.toLowerCase()) throw new Error("Directory crawl cannot leave the reviewed root hostname.");
+  await assertPublicHost(target.hostname);
+  if (!(await robotsAllows(target.href))) throw new Error("Robots policy disallows this path or could not be checked.");
+  const response = await fetch(target, {
+    headers: { "User-Agent": USER_AGENT },
+    redirect: "error",
+    signal: AbortSignal.timeout(15_000)
+  });
+  if (!response.ok) throw new Error("HTTP " + response.status);
+  const contentType = (response.headers.get("content-type") || "").split(";")[0].toLowerCase();
+  if (contentType !== "text/html" && contentType !== "application/xhtml+xml") {
+    return { status: response.status, contentType, finalUrl: response.url || target.href, html: "" };
+  }
+  const bytes = await readBounded(response, Math.min(MAX_BYTES, 2 * 1024 * 1024));
+  return {
+    status: response.status,
+    contentType,
+    finalUrl: response.url || target.href,
+    html: new TextDecoder("utf-8", { fatal: false }).decode(bytes)
+  };
+}
+
 async function collect(endpoint) {
   const url = new URL(endpoint.endpoint_url);
   if (!["http:", "https:"].includes(url.protocol)) throw new Error("Only HTTP(S) endpoints are supported.");
@@ -258,22 +284,27 @@ async function collect(endpoint) {
     const entries = parseFeedEntries(raw, mime);
     return collectFeedItems(endpoint, entries, buffer, mime, response);
   }
+  let discoveredCandidates = [];
   if (isHtml && endpoint.collection_method === "html") {
-    const discovered = extractSameOriginLinks(raw, response.url || url.href, { maxLinks: 200 });
-    if (discovered.length) {
-      await db("source_link_candidates?on_conflict=source_id,canonical_url", {
-        method: "POST",
-        headers: { Prefer: "resolution=ignore-duplicates,return=minimal" },
-        body: JSON.stringify(discovered.map(link => ({
-          source_id: endpoint.source_id,
-          discovered_url: link.discovered_url,
-          canonical_url: link.canonical_url,
-          link_text: link.link_text,
-          discovery_method: "same_origin_html_anchor",
-          review_status: "pending_review"
-        })))
-      });
-    }
+    const rootUrl = response.url || url.href;
+    const pageLimit = Number(process.env.VIYAN_DIRECTORY_MAX_PAGES || 40);
+    const depthLimit = Number(process.env.VIYAN_DIRECTORY_MAX_DEPTH || 2);
+    const discovery = await discoverDirectoryTree({
+      roots: [rootUrl],
+      allowedHosts: [url.hostname],
+      maxPages: pageLimit,
+      maxDepth: depthLimit,
+      fetchPage: async pageUrl => {
+        if (pageUrl === rootUrl) return {
+          status: response.status,
+          contentType: mime,
+          finalUrl: rootUrl,
+          html: raw
+        };
+        return fetchDirectoryPage(pageUrl, rootUrl, raw);
+      }
+    });
+    discoveredCandidates = discovery.candidates;
   }
   if (isPdf && !(buffer[0] === 0x25 && buffer[1] === 0x50 && buffer[2] === 0x44 && buffer[3] === 0x46)) throw new Error("Response content is not a valid PDF signature.");
   const extracted = isHtml ? htmlText(raw) : isPdf ? "" : raw.replace(/<[^>]+>/g, " ").trim();
@@ -292,6 +323,23 @@ async function collect(endpoint) {
     doc = existing?.[0];
   }
   if (!doc?.id) throw new Error("Source document was not returned after insert.");
+  if (discoveredCandidates.length) {
+    await db("source_link_candidates?on_conflict=source_id,canonical_url", {
+      method: "POST",
+      headers: { Prefer: "resolution=ignore-duplicates,return=minimal" },
+      body: JSON.stringify(discoveredCandidates.map(link => ({
+        source_id: endpoint.source_id,
+        source_document_id: doc.id,
+        discovered_url: link.discovered_url,
+        canonical_url: link.canonical_url,
+        link_text: link.link_text,
+        discovery_method: link.discovery_method,
+        discovered_from_url: link.discovered_from,
+        discovery_depth: link.depth,
+        review_status: "pending_review"
+      })))
+    });
+  }
   await uploadPrivateObject(rawPath, buffer, mime);
   if (extracted) {
     const textPath = `${endpoint.source_id}/${digest}.txt`;
