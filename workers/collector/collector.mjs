@@ -259,7 +259,7 @@ async function collect(endpoint) {
     return collectFeedItems(endpoint, entries, buffer, mime, response);
   }
   if (isHtml && endpoint.collection_method === "html") {
-    const discovered = extractSameOriginLinks(raw, canonicalUrl, { maxLinks: 200 });
+    const discovered = extractSameOriginLinks(raw, response.url || url.href, { maxLinks: 200 });
     if (discovered.length) {
       await db("source_link_candidates?on_conflict=source_id,canonical_url", {
         method: "POST",
