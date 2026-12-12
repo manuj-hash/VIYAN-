@@ -1,14 +1,14 @@
-# Multi-level official directory discovery
+# Integrated official directory discovery
 
-A bounded breadth-first discovery utility for reviewed public directory roots.
+For HTML endpoints configured with collection method `html`, the collector now:
+1. Fetches and validates the reviewed root endpoint.
+2. Uses the bounded breadth-first directory discovery module.
+3. Applies the existing hostname allowlist, DNS/IP safety check, robots.txt check, request timeout and bounded response size to each child page.
+4. Stores discovered same-host links in `source_link_candidates` with source document, discovery page and depth provenance.
+5. Leaves every discovered link in `pending_review`; it never creates or enables source endpoints automatically.
 
-- Defaults: maximum 40 pages, depth 2, 100 links per page.
-- Hard limits: 250 pages and depth 4.
-- Only hosts in an explicit allowlist are followed.
-- Redirects outside the allowlist are rejected.
-- Login/account/admin/search paths are excluded by default.
-- Every discovered link is a review candidate, not an active source endpoint.
-- The caller must enforce robots.txt, DNS/IP safety, authorization, timeouts and response byte limits in `fetchPage`.
-- No source is activated and no data is published.
+Environment controls:
+- `VIYAN_DIRECTORY_MAX_PAGES` defaults to 40 (hard maximum 250).
+- `VIYAN_DIRECTORY_MAX_DEPTH` defaults to 2 (hard maximum 4).
 
-This module is intentionally a tested traversal primitive. It is not yet wired to the production collector or database queue. That integration requires the source catalog and link-candidate migrations to be merged and approved.
+This requires the source-link queue migration and the directory provenance migration to be applied before execution. It is not enabled against live Supabase and no source collection was run.
