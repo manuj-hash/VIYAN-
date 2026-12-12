@@ -8,6 +8,9 @@ The connected database currently has 25 public tables and 12 applied migrations.
 
 The restored files describe the current baseline; they are not a command to reapply them to the already-migrated project. Before changing schema, compare local migration state with the linked project's migration history.
 
+
+The follow-up migration `20261212090000_archive_preview_demo_opportunities.sql` archives rows tagged `metadata.demo_record=true`, so illustrative preview records are not exposed in public discovery on a fresh database setup.
+
 ## Migration principles
 
 - Design the schema around stable opportunity records and separate application cycles.
