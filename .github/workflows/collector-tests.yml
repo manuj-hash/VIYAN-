@@ -5,6 +5,7 @@ on:
     paths:
       - "workers/collector/**"
       - "supabase/migrations/20261212120000_add_source_link_discovery_queue.sql"
+      - "supabase/migrations/20261212152000_add_directory_discovery_provenance.sql"
       - ".github/workflows/collector-tests.yml"
 
 jobs:
@@ -17,5 +18,5 @@ jobs:
           node-version: 22
       - name: Check collector syntax
         run: node --check workers/collector/collector.mjs
-      - name: Run collector discovery tests
+      - name: Run collector tests
         run: node --test workers/collector/*.test.mjs
