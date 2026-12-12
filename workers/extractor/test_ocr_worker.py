@@ -19,6 +19,21 @@ class OcrWorkerTests(unittest.TestCase):
             with self.assertRaisesRegex(RuntimeError, "pixel limit"):
                 worker.ocr_page(FakePage(), 180, "eng")
 
+    def test_rejects_large_page_before_rendering(self):
+        class FakeRect:
+            width = 5000
+            height = 5000
+
+        class FakePage:
+            rect = FakeRect()
+
+            def get_pixmap(self, **kwargs):
+                raise AssertionError("Page should be rejected before rendering.")
+
+        with patch.object(worker, "MAX_PIXELS", 1000):
+            with self.assertRaisesRegex(RuntimeError, "dimensions"):
+                worker.ocr_page(FakePage(), 180, "eng")
+
     def test_language_configuration_is_explicit(self):
         self.assertEqual(worker.LANGUAGES.split("+"), ["eng", "tam"])
 
