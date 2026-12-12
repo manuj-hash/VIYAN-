@@ -1,15 +1,15 @@
 const decodeEntities = value => String(value || "")
   .replace(/&amp;/g, "&").replace(/&lt;/g, "<").replace(/&gt;/g, ">")
   .replace(/&quot;/g, '"').replace(/&apos;|&#39;/g, "'")
-  .replace(/&#(\\d+);/g, (_, n) => String.fromCodePoint(Number(n)))
-  .replace(/&#x([\\da-f]+);/gi, (_, n) => String.fromCodePoint(parseInt(n, 16)));
+  .replace(/&#(\d+);/g, (_, n) => String.fromCodePoint(Number(n)))
+  .replace(/&#x([\da-f]+);/gi, (_, n) => String.fromCodePoint(parseInt(n, 16)));
 
 const stripMarkup = value => decodeEntities(String(value || "")
-  .replace(/<!\\[CDATA\\[([\\s\\S]*?)\\]\\]>/g, "$1")
-  .replace(/<script\\b[^>]*>[\\s\\S]*?<\\/script>/gi, " ")
-  .replace(/<style\\b[^>]*>[\\s\\S]*?<\\/style>/gi, " ")
+  .replace(/<!\[CDATA\[([\s\S]*?)\]\]>/g, "$1")
+  .replace(/<script\b[^>]*>[\s\S]*?<\/script>/gi, " ")
+  .replace(/<style\b[^>]*>[\s\S]*?<\/style>/gi, " ")
   .replace(/<[^>]+>/g, " "))
-  .replace(/\\s+/g, " ").trim();
+  .replace(/\s+/g, " ").trim();
 
 function tagValue(xml, name) {
   const match = xml.match(new RegExp("<(?:[\\w.-]+:)?" + name + "\\b[^>]*>([\\s\\S]*?)<\\/(?:[\\w.-]+:)?" + name + "\\s*>", "i"));
@@ -17,19 +17,19 @@ function tagValue(xml, name) {
 }
 
 function atomLink(entry) {
-  const links = [...entry.matchAll(/<(?:[\\w.-]+:)?link\\b([^>]*)\\/?\s*>/gi)];
+  const links = [...entry.matchAll(/<(?:[\w.-]+:)?link\b([^>]*)\/?\s*>/gi)];
   for (const match of links) {
     const attrs = match[1];
-    const href = attrs.match(/\\bhref\\s*=\\s*["']([^"']+)["']/i)?.[1];
-    const rel = attrs.match(/\\brel\\s*=\\s*["']([^"']+)["']/i)?.[1] || "alternate";
+    const href = attrs.match(/\bhref\s*=\s*["']([^"']+)["']/i)?.[1];
+    const rel = attrs.match(/\brel\s*=\s*["']([^"']+)["']/i)?.[1] || "alternate";
     if (href && rel === "alternate") return decodeEntities(href);
   }
-  return links.length ? decodeEntities(links[0][1].match(/\\bhref\\s*=\\s*["']([^"']+)["']/i)?.[1] || "") : "";
+  return links.length ? decodeEntities(links[0][1].match(/\bhref\s*=\s*["']([^"']+)["']/i)?.[1] || "") : "";
 }
 
 export function parseFeedEntries(raw, mime = "") {
   const source = String(raw || "");
-  if (/json/i.test(mime) || /^\\s*\\{/.test(source)) {
+  if (/json/i.test(mime) || /^\s*\{/.test(source)) {
     let feed;
     try { feed = JSON.parse(source); } catch { return []; }
     if (!Array.isArray(feed.items)) return [];
@@ -42,7 +42,7 @@ export function parseFeedEntries(raw, mime = "") {
     })).filter(item => item.title && (item.link || item.id));
   }
 
-  const blocks = [...source.matchAll(/<(item|entry)\\b[^>]*>([\\s\\S]*?)<\\/\\1\\s*>/gi)];
+  const blocks = [...source.matchAll(/<(item|entry)\b[^>]*>([\s\S]*?)<\/\1\s*>/gi)];
   return blocks.map((match, index) => {
     const block = match[2];
     const atom = match[1].toLowerCase() === "entry";
