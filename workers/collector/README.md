@@ -37,3 +37,17 @@ The collector handles public HTML/text and RSS/Atom/JSON Feed endpoints. Feed en
 ## Current source state
 
 The initial source registry is intentionally inactive and all endpoints are disabled. Verify each source URL, access terms, robots policy, permitted use, endpoint format and schedule before enabling it. A successful HTTP fetch is not proof that the content is authoritative or that its claims are current.
+
+## Scheduled GitHub Actions run
+
+The repository workflow `.github/workflows/official-source-collector.yml` supports manual runs and a six-hour schedule after it is merged into the default branch. It is deliberately fail-closed until the repository is configured.
+
+Before enabling it, add these GitHub Actions repository secrets:
+- `VIYAN_SUPABASE_URL`
+- `VIYAN_SUPABASE_SERVICE_ROLE_KEY`
+
+Add these repository variables only after reviewing the exact sources and their permitted access:
+- `VIYAN_ALLOWED_SOURCE_HOSTS`: comma-separated hostnames approved for collection.
+- `VIYAN_COLLECTION_ACKNOWLEDGED`: set to `true` only after source-by-source terms, authorization and robots review.
+
+Do not set the acknowledgement or host allowlist for unreviewed sources. The workflow does not activate sources or endpoints in Supabase; the collector still processes only records already marked active/enabled. Keep the service-role key in GitHub Secrets, never in repository files.
