@@ -96,8 +96,9 @@ function App(){
   if(adminRole!=="super_admin"&&adminRole!=="source_manager"){setNotice("Only source managers and super admins can decide source-link reviews.");return;}
   const notes=linkReviewNotes[id]?.trim()??"";
   if(notes.length<15){setNotice("Add a review reason of at least 15 characters before recording this decision.");return;}
-  const result=await supabase.from("source_link_candidates").update({review_status:status,reviewed_by:session.user.id,reviewed_at:new Date().toISOString(),review_notes:notes}).eq("id",id).eq("review_status","pending_review");
+  const result=await supabase.from("source_link_candidates").update({review_status:status,reviewed_by:session.user.id,reviewed_at:new Date().toISOString(),review_notes:notes}).eq("id",id).eq("review_status","pending_review").select("id").maybeSingle();
   if(result.error){setNotice(result.error.message);return;}
+  if(!result.data){setNotice("This source link was already reviewed or is no longer pending. Refresh the queue.");return;}
   setLinkCandidates(old=>old.map(item=>item.id===id?{...item,review_status:status,reviewed_by:session.user.id,reviewed_at:new Date().toISOString(),review_notes:notes}:item));
   setLinkReviewNotes(old=>({...old,[id]:""}));
   setNotice("Source-link review recorded. Approval does not create or activate a collection endpoint.");
