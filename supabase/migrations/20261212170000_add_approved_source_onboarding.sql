@@ -53,7 +53,14 @@ create index if not exists source_onboarding_status_idx
 
 alter table public.source_onboarding_reviews enable row level security;
 revoke all on public.source_onboarding_reviews from anon, authenticated;
-grant select, insert, update on public.source_onboarding_reviews to authenticated;
+grant select, insert on public.source_onboarding_reviews to authenticated;
+grant update (
+  proposed_name, authority_name, source_type, government_level, state_code, district_code,
+  terms_url, permission_basis, permission_evidence_url, robots_checked_at,
+  robots_allows_collection, public_access_confirmed, collection_method,
+  schedule_minutes, rate_limit_per_minute, technical_review_status,
+  technical_review_notes, updated_at
+) on public.source_onboarding_reviews to authenticated;
 grant all on public.source_onboarding_reviews to service_role;
 
 create policy "Source managers inspect onboarding reviews"
@@ -71,6 +78,56 @@ create policy "Source managers update onboarding reviews"
 on public.source_onboarding_reviews for update to authenticated
 using (private.has_admin_role(array['super_admin','source_manager']))
 with check (private.has_admin_role(array['super_admin','source_manager']));
+
+create or replace function public.mark_source_ready_for_provisioning(p_review_id uuid)
+returns void
+language plpgsql
+security definer
+set search_path = ''
+as $
+declare
+  v_review public.source_onboarding_reviews%rowtype;
+begin
+  if not private.has_admin_role(array['super_admin','source_manager']) then
+    raise exception 'Source manager permission required';
+  end if;
+
+  select * into v_review
+  from public.source_onboarding_reviews
+  where id = p_review_id
+  for update;
+
+  if not found then raise exception 'Onboarding review not found'; end if;
+  if v_review.onboarding_status <> 'draft' then
+    raise exception 'Only draft onboarding reviews can be submitted for provisioning';
+  end if;
+  if v_review.official_source_id is not null or v_review.source_endpoint_id is not null then
+    raise exception 'This review is already provisioned';
+  end if;
+  if length(trim(v_review.proposed_name)) < 3
+     or length(trim(v_review.authority_name)) < 3
+     or length(trim(v_review.permission_basis)) < 20
+     or not v_review.public_access_confirmed
+     or not v_review.robots_allows_collection
+     or v_review.robots_checked_at is null
+     or v_review.robots_checked_at < now() - interval '7 days'
+     or v_review.robots_checked_at > now() + interval '5 minutes'
+     or v_review.technical_review_status <> 'passed'
+     or length(trim(coalesce(v_review.technical_review_notes,''))) < 15 then
+    raise exception 'Required permission, public access, recent robots and technical review evidence is incomplete';
+  end if;
+
+  update public.source_onboarding_reviews
+  set onboarding_status = 'ready_for_provisioning',
+      reviewed_by = (select auth.uid()),
+      reviewed_at = now(),
+      updated_at = now()
+  where id = p_review_id;
+end;
+$;
+
+revoke all on function public.mark_source_ready_for_provisioning(uuid) from public, anon, authenticated;
+grant execute on function public.mark_source_ready_for_provisioning(uuid) to authenticated;
 
 create or replace function public.provision_approved_source(p_review_id uuid)
 returns table(source_id uuid, endpoint_id uuid)
@@ -96,6 +153,14 @@ begin
   if not found then raise exception 'Onboarding review not found'; end if;
   if v_review.onboarding_status <> 'ready_for_provisioning' then
     raise exception 'Onboarding review is not ready for provisioning';
+  end if;
+  if v_review.robots_checked_at is null
+     or v_review.robots_checked_at < now() - interval '7 days'
+     or v_review.robots_checked_at > now() + interval '5 minutes'
+     or not v_review.robots_allows_collection
+     or not v_review.public_access_confirmed
+     or v_review.technical_review_status <> 'passed' then
+    raise exception 'Source permission or technical checks are stale or incomplete';
   end if;
 
   select * into v_candidate
