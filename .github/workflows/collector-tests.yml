@@ -4,6 +4,7 @@ on:
   pull_request:
     paths:
       - "workers/collector/**"
+      - "supabase/migrations/20261212120000_add_source_link_discovery_queue.sql"
       - ".github/workflows/collector-tests.yml"
 
 jobs:
@@ -17,4 +18,4 @@ jobs:
       - name: Check collector syntax
         run: node --check workers/collector/collector.mjs
       - name: Run feed parser tests
-        run: node --test workers/collector/feed-adapter.test.mjs
+        run: node --test workers/collector/feed-adapter.test.mjs workers/collector/link-discovery.test.mjs
