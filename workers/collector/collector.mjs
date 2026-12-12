@@ -141,7 +141,7 @@ async function recordFailure(endpoint, message) {
   const delayMinutes = Math.min(24 * 60, 15 * (2 ** Math.min(retryCount - 1, 7)));
   const now = new Date();
   await db("collection_failures", { method: "POST", headers: { Prefer: "return=minimal" }, body: JSON.stringify({ endpoint_id: endpoint.id, failure_type: "collector", message: message.slice(0, 1000) }) });
-  await db(\`source_endpoints?id=eq.\${endpoint.id}\`, {
+  await db(`source_endpoints?id=eq.${endpoint.id}`, {
     method: "PATCH", headers: { Prefer: "return=minimal" },
     body: JSON.stringify({
       retry_count: retryCount,
@@ -156,16 +156,16 @@ async function collectFeedItems(endpoint, entries, buffer, mime, response) {
   if (!entries.length) throw new Error("Feed was reachable but contained no supported RSS, Atom or JSON Feed entries.");
   const feedDigest = sha(buffer);
   const feedExtension = /json/i.test(mime) ? "json" : "xml";
-  const feedPath = \`\${endpoint.source_id}/feeds/\${feedDigest}.\${feedExtension}\`;
+  const feedPath = `${endpoint.source_id}/feeds/${feedDigest}.${feedExtension}`;
   await uploadPrivateObject(feedPath, buffer, mime);
   const results = [];
   for (const item of entries.slice(0, 100)) {
     const title = String(item.title || "").trim().slice(0, 500);
     const summary = String(item.summary || "").trim().slice(0, MAX_TEXT);
     const itemLink = /^https?:\/\//i.test(item.link || "") ? item.link : "";
-    const canonicalUrl = itemLink || \`\${endpoint.endpoint_url}#feed-item=\${encodeURIComponent(item.id || title)}\`;
+    const canonicalUrl = itemLink || `${endpoint.endpoint_url}#feed-item=${encodeURIComponent(item.id || title)}`;
     const excerpt = [title, summary].filter(Boolean).join("\n").slice(0, MAX_TEXT);
-    const itemHash = sha(\`\${canonicalUrl}\n\${title}\n\${summary}\`);
+    const itemHash = sha(`${canonicalUrl}\n${title}\n${summary}`);
     const parsedDate = item.published ? new Date(item.published) : null;
     const publishedOn = parsedDate && !Number.isNaN(parsedDate.getTime()) ? parsedDate.toISOString().slice(0, 10) : null;
     const inserted = await db("source_documents?on_conflict=source_id,canonical_url,content_hash", {
@@ -194,9 +194,9 @@ async function collectFeedItems(endpoint, entries, buffer, mime, response) {
     });
     const doc = inserted?.[0];
     if (!doc?.id) continue;
-    const textPath = \`\${endpoint.source_id}/entries/\${itemHash}.txt\`;
+    const textPath = `${endpoint.source_id}/entries/${itemHash}.txt`;
     await uploadPrivateObject(textPath, new TextEncoder().encode(excerpt), "text/plain");
-    await db(\`source_documents?id=eq.\${doc.id}\`, {
+    await db(`source_documents?id=eq.${doc.id}`, {
       method: "PATCH", headers: { Prefer: "return=minimal" },
       body: JSON.stringify({ extracted_text_location: textPath })
     });
@@ -212,7 +212,7 @@ async function collectFeedItems(endpoint, entries, buffer, mime, response) {
     results.push({ document_id: doc.id, title, url: canonicalUrl });
   }
   const now = new Date();
-  await db(\`source_endpoints?id=eq.\${endpoint.id}\`, {
+  await db(`source_endpoints?id=eq.${endpoint.id}`, {
     method: "PATCH", headers: { Prefer: "return=minimal" },
     body: JSON.stringify({
       etag: response.headers.get("etag"),
