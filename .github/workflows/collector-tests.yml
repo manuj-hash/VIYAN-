@@ -16,5 +16,5 @@ jobs:
           node-version: 22
       - name: Check collector syntax
         run: node --check workers/collector/collector.mjs
-      - name: Run feed parser tests
-        run: node --test workers/collector/feed-adapter.test.mjs
+      - name: Run collector tests
+        run: node --test workers/collector/*.test.mjs
