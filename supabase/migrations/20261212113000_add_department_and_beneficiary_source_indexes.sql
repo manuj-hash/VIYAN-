@@ -29,6 +29,20 @@ where s.base_url in (
 )
 and not exists (select 1 from public.source_endpoints e where e.source_id=s.id and e.endpoint_url=s.base_url);
 
+-- Separate statement ensures the just-inserted sources are visible here.
+insert into public.source_endpoints(source_id,endpoint_url,collection_method,schedule_minutes,is_enabled)
+select s.id,s.base_url,'manual',1440,false
+from public.official_sources s
+where s.base_url in (
+ 'https://www.india.gov.in/category/benefits-social-development',
+ 'https://search.myscheme.gov.in/',
+ 'https://my.msme.gov.in/mymsme/Scheme.aspx',
+ 'https://tnadw.tn.gov.in/schemes',
+ 'https://www.scd.tn.gov.in/tn_welfare.php',
+ 'https://tnrights.tn.gov.in/'
+)
+and not exists (select 1 from public.source_endpoints e where e.source_id=s.id and e.endpoint_url=s.base_url);
+
 update public.official_sources
 set is_active=false,
     access_notes=coalesce(access_notes,'') || ' Automated access must not be enabled without written authorization and a fresh terms/robots review.'
