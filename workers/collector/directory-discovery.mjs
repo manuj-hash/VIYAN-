@@ -22,6 +22,7 @@ export async function discoverDirectoryTree({
   const candidates = new Map();
   const pages = [];
   const failures = [];
+  let deferredCount = 0;
 
   for (const root of roots) {
     const url = new URL(root);
@@ -68,9 +69,13 @@ export async function discoverDirectoryTree({
           depth: current.depth + 1
         });
       }
-      if (current.depth < maxDepth && !seen.has(link.canonical_url) && pages.length + queue.length < maxPages) {
+      if (current.depth < maxDepth && !seen.has(link.canonical_url)) {
         seen.add(link.canonical_url);
-        queue.push({ url: link.canonical_url, depth: current.depth + 1 });
+        if (pages.length + queue.length < maxPages) {
+          queue.push({ url: link.canonical_url, depth: current.depth + 1 });
+        } else {
+          deferredCount += 1;
+        }
       }
     }
   }
@@ -79,7 +84,7 @@ export async function discoverDirectoryTree({
     pages_scanned: pages.length,
     candidates: [...candidates.values()],
     failures,
-    truncated: queue.length > 0,
-    remaining_queue: queue.length
+    truncated: queue.length > 0 || deferredCount > 0,
+    remaining_queue: queue.length + deferredCount
   };
 }
