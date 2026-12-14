@@ -5,7 +5,7 @@ from unittest.mock import patch
 os.environ.setdefault("VIYAN_SUPABASE_URL", "https://example.supabase.co")
 os.environ.setdefault("VIYAN_SUPABASE_SERVICE_ROLE_KEY", "test-only-placeholder")
 
-import worker
+import ocr_worker as worker
 
 
 class OcrWorkerTests(unittest.TestCase):
