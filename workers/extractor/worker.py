@@ -121,6 +121,13 @@ def process(job):
             "status": "queued",
             "payload": {"document_id": document_id, "raw_storage_path": raw_path},
         }, {"Prefer": "return=minimal"})
+    else:
+        request("/rest/v1/collection_jobs", "POST", {
+            "source_document_id": document_id,
+            "job_type": "classify_document",
+            "status": "queued",
+            "payload": {"document_id": document_id, "pdf_text_location": text_path},
+        }, {"Prefer": "return=minimal"})
     return {"job_id": job_id, "document_id": document_id, "pages": page_count,
             "characters": len(text), "status": text_status}
 
