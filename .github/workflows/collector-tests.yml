@@ -1,0 +1,20 @@
+name: Collector tests
+
+on:
+  pull_request:
+    paths:
+      - "workers/collector/**"
+      - ".github/workflows/collector-tests.yml"
+
+jobs:
+  collector:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Check collector syntax
+        run: node --check workers/collector/collector.mjs
+      - name: Run feed parser tests
+        run: node --test workers/collector/feed-adapter.test.mjs

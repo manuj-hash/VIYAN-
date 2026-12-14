@@ -1,0 +1,40 @@
+name: Scheduled official source collection
+
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: "17 */6 * * *"
+
+concurrency:
+  group: viyan-official-source-collector
+  cancel-in-progress: false
+
+jobs:
+  collect:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Validate worker configuration
+        env:
+          VIYAN_SUPABASE_URL: ${{ secrets.VIYAN_SUPABASE_URL }}
+          VIYAN_SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.VIYAN_SUPABASE_SERVICE_ROLE_KEY }}
+          VIYAN_ALLOWED_SOURCE_HOSTS: ${{ vars.VIYAN_ALLOWED_SOURCE_HOSTS }}
+          VIYAN_COLLECTION_ACKNOWLEDGED: ${{ vars.VIYAN_COLLECTION_ACKNOWLEDGED }}
+        run: |
+          test -n "$VIYAN_SUPABASE_URL" || (echo "Missing VIYAN_SUPABASE_URL secret"; exit 1)
+          test -n "$VIYAN_SUPABASE_SERVICE_ROLE_KEY" || (echo "Missing VIYAN_SUPABASE_SERVICE_ROLE_KEY secret"; exit 1)
+          test -n "$VIYAN_ALLOWED_SOURCE_HOSTS" || (echo "Missing VIYAN_ALLOWED_SOURCE_HOSTS repository variable"; exit 1)
+          test "$VIYAN_COLLECTION_ACKNOWLEDGED" = "true" || (echo "Collection acknowledgement is not enabled"; exit 1)
+      - name: Run approved source collector
+        working-directory: workers/collector
+        env:
+          VIYAN_SUPABASE_URL: ${{ secrets.VIYAN_SUPABASE_URL }}
+          VIYAN_SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.VIYAN_SUPABASE_SERVICE_ROLE_KEY }}
+          VIYAN_ALLOWED_SOURCE_HOSTS: ${{ vars.VIYAN_ALLOWED_SOURCE_HOSTS }}
+          VIYAN_COLLECTION_ACKNOWLEDGED: ${{ vars.VIYAN_COLLECTION_ACKNOWLEDGED }}
+          VIYAN_COLLECTOR_USER_AGENT: "ViyanOpportunityCollector/0.4 (+contact: configure-operator-contact)"
+        run: node collector.mjs
