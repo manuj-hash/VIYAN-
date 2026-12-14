@@ -1,0 +1,19 @@
+name: Source activation approval safety tests
+
+on:
+  pull_request:
+    paths:
+      - "supabase/migrations/20261214100000_add_source_activation_approval.sql"
+      - "workers/collector/source-activation-approval.test.mjs"
+      - ".github/workflows/source-activation-approval-tests.yml"
+
+jobs:
+  activation-safety:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Run activation approval contract tests
+        run: node --test workers/collector/source-activation-approval.test.mjs
