@@ -45,7 +45,6 @@ jobs:
         run: python worker.py
 
       - name: OCR scanned PDFs in English and Tamil
-        continue-on-error: true
         working-directory: workers/extractor
         env:
           VIYAN_SUPABASE_URL: ${{ secrets.VIYAN_SUPABASE_URL }}
@@ -54,7 +53,6 @@ jobs:
         run: python ocr_worker.py
 
       - name: Classify extracted documents into review candidates
-        continue-on-error: true
         working-directory: workers/classifier
         env:
           VIYAN_SUPABASE_URL: ${{ secrets.VIYAN_SUPABASE_URL }}
