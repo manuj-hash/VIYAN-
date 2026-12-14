@@ -1,0 +1,63 @@
+name: Scheduled opportunity document processing
+
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: "37,52 * * * *"
+
+concurrency:
+  group: viyan-opportunity-document-processing
+  cancel-in-progress: false
+
+jobs:
+  process:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - name: Validate processing configuration
+        env:
+          VIYAN_SUPABASE_URL: ${{ secrets.VIYAN_SUPABASE_URL }}
+          VIYAN_SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.VIYAN_SUPABASE_SERVICE_ROLE_KEY }}
+          VIYAN_PROCESSING_ACKNOWLEDGED: ${{ vars.VIYAN_PROCESSING_ACKNOWLEDGED }}
+        run: |
+          test -n "$VIYAN_SUPABASE_URL" || (echo "Missing VIYAN_SUPABASE_URL secret"; exit 1)
+          test -n "$VIYAN_SUPABASE_SERVICE_ROLE_KEY" || (echo "Missing VIYAN_SUPABASE_SERVICE_ROLE_KEY secret"; exit 1)
+          test "$VIYAN_PROCESSING_ACKNOWLEDGED" = "true" || (echo "Document processing is not acknowledged; set the repository variable only after reviewing worker permissions and costs."; exit 1)
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install PDF and OCR dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y tesseract-ocr tesseract-ocr-eng tesseract-ocr-tam
+          python -m pip install --disable-pip-version-check -r workers/extractor/requirements.txt
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Extract selectable PDF text
+        continue-on-error: true
+        working-directory: workers/extractor
+        env: &env
+          VIYAN_SUPABASE_URL: ${{ secrets.VIYAN_SUPABASE_URL }}
+          VIYAN_SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.VIYAN_SUPABASE_SERVICE_ROLE_KEY }}
+        run: python worker.py
+
+      - name: OCR scanned PDFs in English and Tamil
+        continue-on-error: true
+        working-directory: workers/extractor
+        env:
+          VIYAN_SUPABASE_URL: ${{ secrets.VIYAN_SUPABASE_URL }}
+          VIYAN_SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.VIYAN_SUPABASE_SERVICE_ROLE_KEY }}
+          VIYAN_OCR_LANGUAGES: "eng+tam"
+        run: python ocr_worker.py
+
+      - name: Classify extracted documents into review candidates
+        continue-on-error: true
+        working-directory: workers/classifier
+        env:
+          VIYAN_SUPABASE_URL: ${{ secrets.VIYAN_SUPABASE_URL }}
+          VIYAN_SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.VIYAN_SUPABASE_SERVICE_ROLE_KEY }}
+        run: node classifier.mjs
