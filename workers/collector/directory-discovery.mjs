@@ -22,7 +22,7 @@ export async function discoverDirectoryTree({
   const candidates = new Map();
   const pages = [];
   const failures = [];
-  let limitReached = false;
+  let deferredCount = 0;
 
   for (const root of roots) {
     const url = new URL(root);
@@ -74,7 +74,7 @@ export async function discoverDirectoryTree({
           seen.add(link.canonical_url);
           queue.push({ url: link.canonical_url, depth: current.depth + 1 });
         } else {
-          limitReached = true;
+          deferredCount += 1;
         }
       }
     }
@@ -84,7 +84,7 @@ export async function discoverDirectoryTree({
     pages_scanned: pages.length,
     candidates: [...candidates.values()],
     failures,
-    truncated: queue.length > 0 || limitReached,
-    remaining_queue: queue.length
+    truncated: queue.length > 0 || deferredCount > 0,
+    remaining_queue: queue.length + deferredCount
   };
 }
